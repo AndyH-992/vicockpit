@@ -369,8 +369,9 @@ const aiSchemaNotes = `Hinweise:
 - external_values: Messwerte aus anderen Systemen, die Skripte mit record(name, value, unit) aufzeichnen (z.B. PV-Leistung,
   Hausverbrauch, Netz, Raum- oder Außentemperatur aus Home Assistant/Prometheus). house_id = installationId des Hauses, name, value, unit.
   Leistungen meist in W: Energie eines Zeitraums über die Zeitabstände integrieren (value * Minuten bis zum nächsten Wert / 60 = Wh).
-- external_rooms: aktuelle Räume aus anderen Systemen (setExternalRoom), je Haus und Name: temperature, humidity, setpoint, window_open, updated_at.
-  Nur der letzte Stand, kein Verlauf.
+- external_rooms: aktuelle Räume aus anderen Systemen (setExternalRoom), je Haus und Name: temperature, humidity, setpoint, window_open, updated_at,
+  circuit (Heizkreis, Text), valves (Ventilöffnungen in %, JSON-Liste). Nur der letzte Stand; den Temperaturverlauf eines Raums
+  speichert ViCockpit bei eingeschalteter Datenaufzeichnung in external_values unter dem Namen 'Raum: <name>' (Einheit °C).
 - local_houses: Häuser ohne Viessmann-Geräte (id beginnt mit "haus-"). Sie haben keine temperature_snapshots und keine events.
 - ai_conversations: gespeicherte Chats (nicht relevant für Analysen).`
 

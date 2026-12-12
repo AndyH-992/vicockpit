@@ -4,11 +4,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"os"
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -21,11 +23,16 @@ import (
 // the ViCare room control (#313). They appear on the rooms page and in the overview, marked as external.
 
 const (
-	localHousePrefix     = "haus-"
-	localHouseMaxName    = 60
-	externalRoomsMax     = 50                 // Rooms per house
-	externalRoomMaxAge   = 7 * 24 * time.Hour // Rooms no script updated for this long disappear
-	externalRoomStaleAge = 30 * time.Minute   // Shown as outdated after this
+	localHousePrefix       = "haus-"
+	localHouseMaxName      = 60
+	externalRoomsMax       = 50                 // Rooms per house
+	externalRoomMaxAge     = 7 * 24 * time.Hour // Rooms no script updated for this long disappear
+	externalRoomStaleAge   = 30 * time.Minute   // Shown as outdated after this
+	externalRoomMaxValves  = 24
+	externalRoomMaxCircuit = 20
+	// Temperature history of a room in external_values. The colon is not allowed in record() names,
+	// so a script cannot write into a room's history by accident.
+	externalRoomHistoryPrefix = "Raum: "
 )
 
 // LocalHouse is a house without Viessmann devices
@@ -56,9 +63,61 @@ func localHousesTableSQL() string {
 		setpoint REAL,
 		window_open INTEGER,
 		updated_at TEXT NOT NULL, -- RFC 3339, UTC
+		circuit TEXT,             -- heating circuit, e.g. "FBH" (#313)
+		valves TEXT,              -- valve openings in %, JSON list
 		UNIQUE (house_id, name)
 	);
 	`
+}
+
+var (
+	externalRoomColumnsMu sync.Mutex
+	externalRoomColumnsDB *sql.DB // Database whose external_rooms already has all columns
+)
+
+// ensureExternalRoomColumns adds the columns of v0.3.1 to an external_rooms table of v0.3.0
+func ensureExternalRoomColumns() error {
+	externalRoomColumnsMu.Lock()
+	defer externalRoomColumnsMu.Unlock()
+	if externalRoomColumnsDB == eventDB {
+		return nil
+	}
+	for _, col := range []string{"circuit", "valves"} {
+		if columnExists("external_rooms", col) {
+			continue
+		}
+		if _, err := eventDB.Exec(`ALTER TABLE external_rooms ADD COLUMN ` + col + ` TEXT`); err != nil {
+			return err
+		}
+	}
+	externalRoomColumnsDB = eventDB
+	return nil
+}
+
+// dewPoint after Magnus, in °C
+func dewPoint(temperature, humidity float64) float64 {
+	const a, b = 17.62, 243.12
+	gamma := math.Log(humidity/100) + a*temperature/(b+temperature)
+	return math.Round(b*gamma/(a-gamma)*10) / 10
+}
+
+// recordRoomHistory stores the temperature of a room as "Raum: name", at most once per sample interval
+// of the data recording (and not at all while it is off)
+func recordRoomHistory(houseID, name string, temperature float64, now time.Time) error {
+	settings, err := GetTemperatureLogSettings()
+	if err != nil || !settings.Enabled {
+		return nil
+	}
+	key := externalRoomHistoryPrefix + name
+	var last sql.NullString
+	eventDB.QueryRow(`SELECT MAX(timestamp) FROM external_values WHERE house_id = ? AND name = ?`, houseID, key).Scan(&last)
+	if t, err := time.Parse(time.RFC3339, last.String); err == nil {
+		gap := time.Duration(settings.SampleInterval)*time.Minute - 30*time.Second
+		if now.Sub(t) < gap {
+			return nil
+		}
+	}
+	return saveExternalValueUnlimited(eventDB, houseID, key, "°C", temperature, now)
 }
 
 // scriptTablesIfDatabase opens the database only if it exists already: the navigation and the rooms
@@ -179,7 +238,7 @@ func externalRooms(houseID string) []Room {
 		return rooms
 	}
 	since := time.Now().Add(-externalRoomMaxAge).UTC().Format(time.RFC3339)
-	rows, err := eventDB.Query(`SELECT id, name, temperature, humidity, setpoint, window_open, updated_at
+	rows, err := eventDB.Query(`SELECT id, name, temperature, humidity, setpoint, window_open, updated_at, circuit, valves
 		FROM external_rooms WHERE house_id = ? AND updated_at >= ? ORDER BY name`, houseID, since)
 	if err != nil {
 		return rooms
@@ -190,10 +249,19 @@ func externalRooms(houseID string) []Room {
 		var name, updated string
 		var temperature, humidity, setpoint sql.NullFloat64
 		var window sql.NullInt64
-		if rows.Scan(&id, &name, &temperature, &humidity, &setpoint, &window, &updated) != nil {
+		var circuit, valves sql.NullString
+		if rows.Scan(&id, &name, &temperature, &humidity, &setpoint, &window, &updated, &circuit, &valves) != nil {
 			continue
 		}
-		room := Room{RoomID: -id, RoomName: name, InstallationID: houseID, External: true, UpdatedAt: updated, WindowOpen: window.Valid && window.Int64 == 1}
+		room := Room{RoomID: -id, RoomName: name, InstallationID: houseID, External: true, UpdatedAt: updated,
+			WindowOpen: window.Valid && window.Int64 == 1, Circuit: circuit.String}
+		if valves.Valid {
+			json.Unmarshal([]byte(valves.String), &room.Valves)
+		}
+		if temperature.Valid && humidity.Valid && humidity.Float64 > 0 && humidity.Float64 <= 100 {
+			v := dewPoint(temperature.Float64, humidity.Float64)
+			room.DewPoint = &v
+		}
 		if t, err := time.Parse(time.RFC3339, updated); err == nil && time.Since(t) > externalRoomStaleAge {
 			room.Stale = true
 		}
@@ -277,6 +345,10 @@ func (rc *scriptRun) setExternalRoom(args []any) (any, error) {
 			return nil, err
 		}
 	}
+	circuit, valves, err := externalRoomOptions(args)
+	if err != nil {
+		return nil, err
+	}
 	if values[0] == nil && values[1] == nil && values[2] == nil {
 		rc.logs = append(rc.logs, fmt.Sprintf("setExternalRoom(%q): keine Werte, Raum nicht aktualisiert", name))
 		return false, nil
@@ -290,6 +362,11 @@ func (rc *scriptRun) setExternalRoom(args []any) (any, error) {
 	}
 	house := rc.device.InstallationID
 	now := rc.now.UTC()
+	if t, ok := values[0].(float64); ok {
+		if err := recordRoomHistory(house, name, t, now); err != nil {
+			return nil, err
+		}
+	}
 	dbMutex.Lock()
 	defer dbMutex.Unlock()
 	// Rooms that no script updates any more go after a week
@@ -302,25 +379,88 @@ func (rc *scriptRun) setExternalRoom(args []any) (any, error) {
 			return nil, fmt.Errorf("höchstens %d Räume pro Haus", externalRoomsMax)
 		}
 	}
-	_, err = eventDB.Exec(`INSERT INTO external_rooms (house_id, name, temperature, humidity, setpoint, window_open, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
+	_, err = eventDB.Exec(`INSERT INTO external_rooms (house_id, name, temperature, humidity, setpoint, window_open, updated_at, circuit, valves)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(house_id, name) DO UPDATE SET temperature = excluded.temperature, humidity = excluded.humidity,
-			setpoint = excluded.setpoint, window_open = excluded.window_open, updated_at = excluded.updated_at`,
-		house, name, values[0], values[1], values[2], window, now.Format(time.RFC3339))
+			setpoint = excluded.setpoint, window_open = excluded.window_open, updated_at = excluded.updated_at,
+			circuit = excluded.circuit, valves = excluded.valves`,
+		house, name, values[0], values[1], values[2], window, now.Format(time.RFC3339), circuit, valves)
 	if err != nil {
 		return nil, err
 	}
 	return true, nil
 }
 
+// externalRoomOptions reads the 6th parameter of setExternalRoom: {"circuit": "FBH", "valves": [35, 40]}.
+// Returns NULL-able values for the database.
+func externalRoomOptions(args []any) (circuit, valves any, err error) {
+	if len(args) < 6 || args[5] == nil {
+		return nil, nil, nil
+	}
+	opts, ok := args[5].(map[string]any)
+	if !ok {
+		return nil, nil, fmt.Errorf(`Parameter 6 muss eine Map sein, z.B. {"circuit": "FBH", "valves": [35, 40]}`)
+	}
+	for key := range opts {
+		if key != "circuit" && key != "valves" {
+			return nil, nil, fmt.Errorf("unbekannte Angabe %q, möglich sind circuit und valves", key)
+		}
+	}
+	if c, ok := opts["circuit"]; ok && c != nil {
+		text := strings.TrimSpace(fmt.Sprint(c))
+		if len([]rune(text)) > externalRoomMaxCircuit {
+			return nil, nil, fmt.Errorf("circuit ist zu lang (max. %d Zeichen)", externalRoomMaxCircuit)
+		}
+		if text != "" {
+			circuit = text
+		}
+	}
+	raw, ok := opts["valves"]
+	if !ok || raw == nil {
+		return circuit, nil, nil
+	}
+	list, isList := raw.([]any)
+	if !isList {
+		list = []any{raw}
+	}
+	if len(list) > externalRoomMaxValves {
+		return nil, nil, fmt.Errorf("höchstens %d Ventile pro Raum", externalRoomMaxValves)
+	}
+	open := []float64{}
+	for _, v := range list {
+		if v == nil {
+			continue
+		}
+		f, ok := externalNumber(v)
+		if !ok {
+			if _, text := v.(string); text {
+				continue // "unavailable"
+			}
+			return nil, nil, fmt.Errorf("valves: Zahlen von 0 bis 100 (%%), nicht %v", v)
+		}
+		if f < 0 || f > 100 {
+			return nil, nil, fmt.Errorf("valves: Zahlen von 0 bis 100 (%%), nicht %v", f)
+		}
+		open = append(open, math.Round(f*10)/10)
+	}
+	if len(open) == 0 {
+		return circuit, nil, nil
+	}
+	data, _ := json.Marshal(open)
+	return circuit, string(data), nil
+}
+
 func scriptRoomFunctions() []scriptFunc {
 	return []scriptFunc{
-		{Name: "setExternalRoom", Category: "Externe Daten", Sig: "setExternalRoom(name, temperature[, humidity[, setpoint[, windowOpen]]])",
+		{Name: "setExternalRoom", Category: "Externe Daten", Sig: "setExternalRoom(name, temperature[, humidity[, setpoint[, windowOpen[, options]]]])",
 			Desc: "Zeigt einen Raum aus einem anderen System (z.B. Homematic über Home Assistant) auf der Räume-Seite und in der Übersicht " +
-				"dieses Hauses an, nur zum Ansehen. Ein erneuter Aufruf mit demselben Namen aktualisiert den Raum. Werte dürfen nil oder Text " +
-				"sein; \"unavailable\" zählt als kein Wert. windowOpen: true/false oder \"on\"/\"off\". Nach 30 Minuten ohne Aktualisierung " +
-				"gilt der Raum als veraltet, nach 7 Tagen verschwindet er. Nicht im Testlauf.",
-			Example: "setExternalRoom(\"Wohnzimmer\", 21.4, 48, 21)",
+				"dieses Hauses an, nur zum Ansehen, mit Abweichung vom Soll und Taupunkt. Ein erneuter Aufruf mit demselben Namen aktualisiert den Raum. " +
+				"Werte dürfen nil oder Text sein; \"unavailable\" zählt als kein Wert. windowOpen: true/false oder \"on\"/\"off\". " +
+				"options: {\"circuit\": \"FBH\", \"valves\": [35, 40]} = Heizkreis und Ventilöffnungen in % (bis 24 je Raum). " +
+				"Bei eingeschalteter Datenaufzeichnung wird die Temperatur je Aufzeichnungstakt als Verlauf \"Raum: name\" gespeichert " +
+				"(Kurve auf der Raumkarte, Verlauf der Heizungsseite unter „Räume extern“, history(\"ext:Raum: name\", …)). " +
+				"Nach 30 Minuten ohne Aktualisierung gilt der Raum als veraltet, nach 7 Tagen verschwindet er. Nicht im Testlauf.",
+			Example: "setExternalRoom(\"Wohnzimmer\", 21.4, 48, 21, false, {\"circuit\": \"FBH\", \"valves\": [35, 40]})",
 			Impl:    func(rc *scriptRun, args []any) (any, error) { return rc.setExternalRoom(args) }},
 	}
 }

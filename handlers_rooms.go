@@ -32,9 +32,12 @@ type Room struct {
 	OperatingState    string                 `json:"operatingState,omitempty"` // "energySaving" or "heating"
 	RawFeatures       map[string]interface{} `json:"rawFeatures,omitempty"`
 	// Rooms set by a script with setExternalRoom (houses_local.go): read only, negative roomId
-	External  bool   `json:"external,omitempty"`
-	UpdatedAt string `json:"updatedAt,omitempty"`
-	Stale     bool   `json:"stale,omitempty"` // Not updated for 30 minutes
+	External  bool      `json:"external,omitempty"`
+	UpdatedAt string    `json:"updatedAt,omitempty"`
+	Stale     bool      `json:"stale,omitempty"`    // Not updated for 30 minutes
+	Circuit   string    `json:"circuit,omitempty"`  // Heating circuit, e.g. "FBH"
+	Valves    []float64 `json:"valves,omitempty"`   // Valve openings in %
+	DewPoint  *float64  `json:"dewPoint,omitempty"` // °C, from temperature and humidity
 }
 
 // RoomsResponse is the response for rooms listing

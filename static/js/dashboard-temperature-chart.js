@@ -750,6 +750,8 @@ function updateAvailableFields(data) {
 }
 
 // Series key of a value recorded by a script with record(name, …)
+const EXTERNAL_ROOM_PREFIX = 'Raum: ';
+
 function externalField(name) {
     return 'ext:' + name;
 }
@@ -759,11 +761,15 @@ function externalField(name) {
 function registerExternalFields(series) {
     Object.keys(CHART_FIELDS).forEach(key => { if (CHART_FIELDS[key].external) delete CHART_FIELDS[key]; });
     externalSeries = series || [];
-    CHART_CATEGORIES['Extern'] = externalSeries.map(s => externalField(s.name));
+    // Rooms of setExternalRoom come as "Raum: <name>" and get a group of their own
+    const isRoom = s => s.name.startsWith(EXTERNAL_ROOM_PREFIX);
+    CHART_CATEGORIES['Extern'] = externalSeries.filter(s => !isRoom(s)).map(s => externalField(s.name));
+    CHART_CATEGORIES['Räume extern'] = externalSeries.filter(isRoom).map(s => externalField(s.name));
     externalSeries.forEach((s, i) => {
+        const name = isRoom(s) ? s.name.slice(EXTERNAL_ROOM_PREFIX.length) : s.name;
         CHART_FIELDS[externalField(s.name)] = {
-            label: s.name + (s.unit ? ' (' + s.unit + ')' : ''),
-            name: s.name,
+            label: name + (s.unit ? ' (' + s.unit + ')' : ''),
+            name,
             axis: s.unit === '°C' ? 0 : 2,
             color: (i % 8) + 1,
             dash: i >= 8 ? 'dashed' : 'solid',

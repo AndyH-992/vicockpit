@@ -155,6 +155,12 @@ Räume-Seite und in der Übersicht an, z.B. Homematic-Thermostate über Home Ass
 und lassen sich in ViCockpit nicht verstellen. Werte dürfen ` + "`nil`" + ` oder Text sein, ` + "`\"unavailable\"`" + ` zählt als kein Wert.
 Nach 30 Minuten ohne Aktualisierung gilt ein Raum als veraltet, nach 7 Tagen verschwindet er.
 
+Die Karte zeigt aus Ist und Soll die Abweichung und aus Ist und Feuchte den Taupunkt. Ein optionaler sechster Parameter
+` + "`{\"circuit\": \"FBH\", \"valves\": [35, 40]}`" + ` gibt den Heizkreis (kurzer Text, erscheint als Kennzeichen am Raum) und die
+Ventilöffnungen in % an, bis 24 je Raum, z.B. die Kanäle eines Fußbodenheizungs-Aktors. Ist die Datenaufzeichnung
+eingeschaltet, speichert ViCockpit die Temperatur je Aufzeichnungstakt als „Raum: Name“: als 24-Stunden-Kurve auf der
+Raumkarte, im Verlauf der Heizungsseite unter „Räume extern“ und für Skripte mit ` + "`history(\"ext:Raum: Bad\", 60, \"avg\")`" + `.
+
 Ein Haus ganz ohne Viessmann-Geräte wird in den Einstellungen unter „Häuser ohne Viessmann“ angelegt. Im Skript-Editor
 erscheint es als Ziel „Haus ohne Viessmann“; seine Skripte setzen Räume und zeichnen Messwerte auf, Werte und Aktionen
 einer Heizung gibt es dort nicht.
@@ -171,6 +177,16 @@ map(found, setExternalRoom(rooms[.entity_id], .attributes.current_temperature, .
 let pv = filter(states, .entity_id == "sensor.pv_leistung");
 map(pv, record("PV", .state, "W"));
 len(found)
+` + "```" + `
+
+**Raum mit Heizkreis und Ventilen**: Einzelne Sensoren aus Home Assistant, die Ventilöffnungen von zwei Kanälen eines
+Fußbodenheizungs-Aktors. ` + "`fromPairs`" + ` macht aus der Liste ein Nachschlagen nach Entität:
+
+` + "```" + `
+let ha = {"Authorization": "Bearer TOKEN"};
+let state = fromPairs(map(httpGet("http://homeassistant:8123/api/states", "", ha) ?? [], [.entity_id, .state]));
+setExternalRoom("Bad", state["sensor.bad_temperatur"], state["sensor.bad_feuchte"], state["sensor.bad_soll"], nil,
+  {"circuit": "FBH", "valves": [state["sensor.fal_kanal_3"], state["sensor.fal_kanal_4"]]})
 ` + "```" + `
 
 ## Beispiele

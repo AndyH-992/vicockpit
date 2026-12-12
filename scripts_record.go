@@ -71,7 +71,17 @@ func externalNumber(v any) (float64, bool) {
 	}
 }
 
-// saveExternalValue stores one value; a new name is refused when the house already has the maximum
+// saveExternalValueUnlimited stores one value without the limit of names (room histories, limited by the rooms)
+func saveExternalValueUnlimited(db *sql.DB, houseID, name, unit string, value float64, at time.Time) error {
+	dbMutex.Lock()
+	defer dbMutex.Unlock()
+	_, err := db.Exec(`INSERT INTO external_values (house_id, name, timestamp, value, unit) VALUES (?, ?, ?, ?, ?)`,
+		houseID, name, at.UTC().Format(time.RFC3339), value, unit)
+	return err
+}
+
+// saveExternalValue stores one value; a new name is refused when the house already has the maximum.
+// Room histories ("Raum: …") don't count.
 func saveExternalValue(db *sql.DB, houseID, name, unit string, value float64, at time.Time) error {
 	dbMutex.Lock() // Like the other writers; also keeps the name limit exact for parallel runs
 	defer dbMutex.Unlock()
@@ -82,7 +92,7 @@ func saveExternalValue(db *sql.DB, houseID, name, unit string, value float64, at
 	}
 	if known == 0 {
 		var names int
-		if err := db.QueryRow(`SELECT COUNT(DISTINCT name) FROM external_values WHERE house_id = ?`, houseID).Scan(&names); err != nil {
+		if err := db.QueryRow(`SELECT COUNT(DISTINCT name) FROM external_values WHERE house_id = ? AND name NOT LIKE 'Raum: %'`, houseID).Scan(&names); err != nil {
 			return err
 		}
 		if names >= externalValuesMaxNames {

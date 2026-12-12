@@ -168,8 +168,100 @@ func TestLocalHouseHomeAssistantExample(t *testing.T) {
 	if len(rooms) != 2 || rooms[0].RoomName != "Küche" || rooms[0].Humidity != nil || *rooms[1].Humidity != 45 {
 		t.Fatalf("rooms = %+v", rooms)
 	}
+	// With the data recording on, the rooms' temperatures are recorded as "Raum: …" next to the PV
 	series, _ := getExternalSeries(eventDB, "haus-0000abcd", time.Now().Add(-time.Hour), time.Now().Add(time.Minute))
-	if len(series) != 1 || series[0].Name != "PV" || series[0].Points[0][1] != 3120.4 {
+	if len(series) != 3 || series[0].Name != "PV" || series[0].Points[0][1] != 3120.4 ||
+		series[1].Name != "Raum: Küche" || series[2].Name != "Raum: Wohnzimmer" || series[2].Unit != "°C" {
 		t.Fatalf("series = %+v", series)
+	}
+
+	// The second example: circuit and valves, dew point from temperature and humidity
+	start = strings.Index(docs, "**Raum mit Heizkreis und Ventilen**")
+	code = strings.ReplaceAll(strings.Split(docs[start:], "```")[1], "http://homeassistant:8123", ha2(t).URL)
+	rc = &scriptRun{ctx: context.Background(), device: scriptDevice{InstallationID: "haus-0000abcd"}, now: time.Now(),
+		state: map[string]any{}, stateSet: map[string]bool{}, httpCache: map[string]any{}}
+	if res := rc.run(code); res.Status != "ok" || res.Result != true {
+		t.Fatalf("valves example: %+v\n%s", res, code)
+	}
+	var bad *Room
+	for _, room := range externalRooms("haus-0000abcd") {
+		if room.RoomName == "Bad" {
+			bad = &room
+		}
+	}
+	if bad == nil || bad.Circuit != "FBH" || len(bad.Valves) != 1 || bad.Valves[0] != 35 || bad.DewPoint == nil || *bad.DewPoint != 13.7 ||
+		*bad.HeatingSetpoint != 22 {
+		t.Fatalf("Bad = %+v", bad)
+	}
+}
+
+// ha2 answers like Home Assistant with single sensors; one valve channel is unavailable
+func ha2(t *testing.T) *httptest.Server {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`[
+			{"entity_id": "sensor.bad_temperatur", "state": "22.4"},
+			{"entity_id": "sensor.bad_feuchte", "state": "58"},
+			{"entity_id": "sensor.bad_soll", "state": "22"},
+			{"entity_id": "sensor.fal_kanal_3", "state": "35"},
+			{"entity_id": "sensor.fal_kanal_4", "state": "unavailable"}
+		]`))
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// A database of v0.3.0 has external_rooms without circuit and valves
+func TestExternalRoomColumnsMigration(t *testing.T) {
+	withTestEventDB(t)
+	if _, err := eventDB.Exec(`DROP TABLE external_rooms; CREATE TABLE external_rooms (
+		id INTEGER PRIMARY KEY AUTOINCREMENT, house_id TEXT NOT NULL, name TEXT NOT NULL, temperature REAL, humidity REAL,
+		setpoint REAL, window_open INTEGER, updated_at TEXT NOT NULL, UNIQUE (house_id, name));
+		INSERT INTO external_rooms (house_id, name, temperature, updated_at) VALUES ('haus-0000abcd', 'Alt', 20.5, '` + time.Now().UTC().Format(time.RFC3339) + `')`); err != nil {
+		t.Fatal(err)
+	}
+	externalRoomColumnsMu.Lock()
+	externalRoomColumnsDB = nil
+	externalRoomColumnsMu.Unlock()
+	rooms := externalRooms("haus-0000abcd")
+	if !columnExists("external_rooms", "circuit") || !columnExists("external_rooms", "valves") {
+		t.Fatal("columns not added")
+	}
+	if len(rooms) != 1 || rooms[0].RoomName != "Alt" || rooms[0].Circuit != "" || rooms[0].Valves != nil {
+		t.Fatalf("rooms = %+v", rooms)
+	}
+}
+
+func TestExternalRoomOptions(t *testing.T) {
+	cases := []struct {
+		args    []any
+		circuit any
+		valves  any
+		err     string
+	}{
+		{args: []any{"R", 20.0}, circuit: nil, valves: nil},
+		{args: []any{"R", 20.0, nil, nil, nil, nil}, circuit: nil, valves: nil},
+		{args: []any{"R", 20.0, nil, nil, nil, map[string]any{"circuit": " HK2 ", "valves": []any{12.34, "80", nil, "unavailable"}}}, circuit: "HK2", valves: "[12.3,80]"},
+		{args: []any{"R", 20.0, nil, nil, nil, map[string]any{"valves": 55}}, circuit: nil, valves: "[55]"},
+		{args: []any{"R", 20.0, nil, nil, nil, map[string]any{"valves": []any{}}}, circuit: nil, valves: nil},
+		{args: []any{"R", 20.0, nil, nil, nil, "FBH"}, err: "Map"},
+		{args: []any{"R", 20.0, nil, nil, nil, map[string]any{"valve": 1}}, err: "unbekannte Angabe"},
+		{args: []any{"R", 20.0, nil, nil, nil, map[string]any{"valves": []any{120}}}, err: "0 bis 100"},
+		{args: []any{"R", 20.0, nil, nil, nil, map[string]any{"valves": []any{true, false}}}, circuit: nil, valves: "[1,0]"},
+		{args: []any{"R", 20.0, nil, nil, nil, map[string]any{"circuit": strings.Repeat("x", 21)}}, err: "zu lang"},
+	}
+	for _, c := range cases {
+		circuit, valves, err := externalRoomOptions(c.args)
+		if c.err != "" || err != nil {
+			if err == nil || !strings.Contains(err.Error(), c.err) {
+				t.Errorf("%v: err = %v, want %q", c.args, err, c.err)
+			}
+			continue
+		}
+		if circuit != c.circuit || valves != c.valves {
+			t.Errorf("%v: got %v %v, want %v %v", c.args, circuit, valves, c.circuit, c.valves)
+		}
+	}
+	if dp := dewPoint(20, 50); dp != 9.3 {
+		t.Errorf("dewPoint(20, 50) = %v", dp)
 	}
 }

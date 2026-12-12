@@ -775,7 +775,8 @@
             task(measureCard, async () => {
                 const data = await fetchJSON('/api/external-values/data?installationId=' + encodeURIComponent(house.installationId) + '&hours=24');
                 if (current !== run) return;
-                const series = ((data && data.series) || []).filter((s) => s.points.length);
+                // Room temperatures ("Raum: …", from setExternalRoom) are on the rooms card already
+                const series = ((data && data.series) || []).filter((s) => s.points.length && !s.name.startsWith('Raum: '));
                 if (series.length) renderMeasurements(measureCard, series);
                 else if (house.local) measureCard.note('Noch keine Messwerte. Ein Skript zeichnet sie mit record(name, wert, einheit) auf.');
                 else measureCard.el.remove();

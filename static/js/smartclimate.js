@@ -37,6 +37,9 @@
 
     let currentInstallationId = null;
     let currentHouseLocal = false;   // House without Viessmann devices: rooms only come from scripts
+    // Temperature of the last 24 hours per external room, recorded by setExternalRoom as "Raum: <name>"
+    const ROOM_HISTORY_PREFIX = 'Raum: ';
+    let externalHistory = new Map();
     let run = 0;
     let reloadTimer = null;
 
@@ -456,11 +459,58 @@
     }
 
     // Room of another system, set by a script with setExternalRoom: shown, not controlled
+    async function loadExternalHistory(installationId) {
+        try {
+            const res = await fetch('/api/external-values/data?installationId=' + encodeURIComponent(installationId) + '&hours=24');
+            if (!res.ok) return new Map();
+            const data = await res.json();
+            return new Map((data.series || [])
+                .filter((s) => s.name.startsWith(ROOM_HISTORY_PREFIX))
+                .map((s) => [s.name.slice(ROOM_HISTORY_PREFIX.length), s.points.map((p) => ({ t: p[0], v: p[1] }))]));
+        } catch (err) {
+            return new Map();
+        }
+    }
+
+    // The heating page shows the room's series in its history; a house without heating has none
+    function externalHistoryHref(roomName) {
+        const house = window.ViCockpit.house();
+        const heating = house && (house.areas || []).find((area) => area.kind === 'heating');
+        const device = heating && (heating.devices || [])[0];
+        if (!device) return null;
+        return '/dashboard?installationId=' + encodeURIComponent(house.installationId) +
+            '&deviceId=' + encodeURIComponent(device.deviceId) +
+            '&gatewaySerial=' + encodeURIComponent(device.gatewaySerial) +
+            '&series=' + encodeURIComponent('ext:' + ROOM_HISTORY_PREFIX + roomName) + '#verlauf';
+    }
+
+    // +0,3 / −0,4 / 0,0
+    function signed(value, digits) {
+        const factor = Math.pow(10, digits);
+        const rounded = Math.round(value * factor) / factor;
+        return (rounded > 0 ? '+' : rounded < 0 ? '−' : '') + number(Math.abs(rounded), digits);
+    }
+
     function renderExternalRoomCard(room) {
         const hasTemp = isNum(room.temperature);
-        const values = [readout('Ist', hasTemp ? number(room.temperature, 1) : null, '°C', 'xl')];
-        if (isNum(room.humidity)) values.push(readout('Luftfeuchte', number(room.humidity, 0), '%', 'sm'));
         const hasSetpoint = isNum(room.heatingSetpoint);
+        const actual = readout('Ist', hasTemp ? number(room.temperature, 1) : null, '°C', 'xl');
+        const curve = hasTemp ? window.ViCockpit.spark({
+            points: externalHistory.get(room.roomName) || [],
+            value: room.temperature,
+            unit: '°C',
+            label: room.roomName,
+            href: externalHistoryHref(room.roomName),
+        }) : null;
+        if (curve) actual.append(curve);
+        const values = [actual];
+        if (hasTemp && hasSetpoint) values.push(readout('Abweichung', signed(room.temperature - room.heatingSetpoint, 1), 'K', 'sm'));
+        if (isNum(room.humidity)) values.push(readout('Luftfeuchte', number(room.humidity, 0), '%', 'sm'));
+        if (isNum(room.dewPoint)) values.push(readout('Taupunkt', number(room.dewPoint, 1), '°C', 'sm'));
+        const valves = (room.valves || []).filter(isNum).map((valve, i, all) => h('div', { class: 'rm-valve' },
+            h('span', { class: 'vc-label', text: all.length > 1 ? 'Ventil ' + (i + 1) : 'Ventil' }),
+            h('div', { class: 'vc-meter' }, h('span', { style: '--value: ' + Math.max(0, Math.min(100, valve)) + '%' })),
+            h('span', { class: 'rm-valve__value', text: number(valve, 0) + ' %' })));
         const scale = hasTemp || hasSetpoint ? tape(hasTemp ? room.temperature : null, hasSetpoint ? room.heatingSetpoint : null) : null;
         const updated = new Date(room.updatedAt);
         const stamp = isNaN(updated) ? '' : updated.toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
@@ -474,11 +524,15 @@
             head: cardHead({
                 editor: { title: h('h3', { class: 'vc-card__title', text: room.roomName }), input: null, buttons: null },
                 sub: stamp ? 'Stand ' + stamp : '',
-                chips: chip('Extern', null, null, 'Gesetzt von einem Skript mit setExternalRoom, hier nur zum Ansehen'),
+                chips: [
+                    room.circuit ? chip(room.circuit, null, null, 'Heizkreis') : null,
+                    chip('Extern', null, null, 'Gesetzt von einem Skript mit setExternalRoom, hier nur zum Ansehen'),
+                ],
             }),
             body: [
                 h('div', { class: 'rm-values' }, values),
                 scale ? scale.el : null,
+                valves,
                 flags.length ? h('div', { class: 'rm-flags' }, flags) : null,
             ],
             controls: hasSetpoint ? [controlRow('Soll',
@@ -1079,6 +1133,9 @@
                 console.warn('Could not load rooms:', roomsResponse.status);
                 roomsError = 'HTTP ' + roomsResponse.status;
             }
+            if (current !== run) return;
+            const hasExternal = Boolean(roomsData && (roomsData.rooms || []).some((room) => room.external));
+            externalHistory = hasExternal ? await loadExternalHistory(currentInstallationId) : new Map();
             if (current !== run) return;
 
             renderSmartClimateDevices(devicesData, roomsData, roomsError);

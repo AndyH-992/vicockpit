@@ -90,7 +90,10 @@ func scriptsEnsureTables() error {
 		PRIMARY KEY (script_id, warning_id)
 	);
 	` + externalValuesTableSQL() + localHousesTableSQL())
-	return err
+	if err != nil {
+		return err
+	}
+	return ensureExternalRoomColumns()
 }
 
 const scriptColumns = `id, name, description, enabled, schedule, account_id, installation_id, gateway_serial, device_id,
