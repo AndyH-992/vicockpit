@@ -330,6 +330,18 @@ func aiToolListDevices(ctx context.Context, args map[string]interface{}) (string
 		FROM events GROUP BY installation_id, device_id`, 100); err == nil {
 		out["eventLog"] = map[string]interface{}{"columns": cols, "rows": rows}
 	}
+	// Houses without Viessmann devices and the data scripts bring in from other systems (houses_local.go, scripts_record.go)
+	if houses := listLocalHouses(); len(houses) > 0 {
+		out["housesWithoutViessmann"] = houses
+	}
+	if cols, rows, _, err := aiQueryRows(ctx, `SELECT house_id, name, unit, COUNT(*) AS samples, MIN(timestamp) AS first, MAX(timestamp) AS last
+		FROM external_values GROUP BY house_id, name ORDER BY house_id, name`, 200); err == nil && len(rows) > 0 {
+		out["externalValues"] = map[string]interface{}{"columns": cols, "rows": rows}
+	}
+	if cols, rows, _, err := aiQueryRows(ctx, `SELECT house_id, name, temperature, humidity, setpoint, window_open, updated_at
+		FROM external_rooms ORDER BY house_id, name`, 200); err == nil && len(rows) > 0 {
+		out["externalRooms"] = map[string]interface{}{"columns": cols, "rows": rows}
+	}
 	return toJSON(out), nil
 }
 
@@ -354,6 +366,12 @@ const aiSchemaNotes = `Hinweise:
   Warmwasserbereitung erkennt man an four_way_valve = 'domesticHotWater' (falls vorhanden) bzw. steigender dhw_temp bei laufendem Verdichter.
 - events: Ereignis-/Fehlerprotokoll der Viessmann-Cloud. event_timestamp UTC, error_code (z.B. F.xxx, S.xxx, I.xxx),
   human_readable / error_description = Klartext, severity, active (1 = Meldung kommt, 0 = geht), feature_name/feature_value bei Feature-Änderungen.
+- external_values: Messwerte aus anderen Systemen, die Skripte mit record(name, value, unit) aufzeichnen (z.B. PV-Leistung,
+  Hausverbrauch, Netz, Raum- oder Außentemperatur aus Home Assistant/Prometheus). house_id = installationId des Hauses, name, value, unit.
+  Leistungen meist in W: Energie eines Zeitraums über die Zeitabstände integrieren (value * Minuten bis zum nächsten Wert / 60 = Wh).
+- external_rooms: aktuelle Räume aus anderen Systemen (setExternalRoom), je Haus und Name: temperature, humidity, setpoint, window_open, updated_at.
+  Nur der letzte Stand, kein Verlauf.
+- local_houses: Häuser ohne Viessmann-Geräte (id beginnt mit "haus-"). Sie haben keine temperature_snapshots und keine events.
 - ai_conversations: gespeicherte Chats (nicht relevant für Analysen).`
 
 func aiToolSchema(ctx context.Context, args map[string]interface{}) (string, error) {
@@ -612,11 +630,12 @@ func aiScriptTools() []aiTool {
 		{
 			Name: "test_script",
 			Description: "Testlauf eines Skripts für ein Gerät mit echten Live-Werten, ohne Aktionen auszuführen. " +
-				"Zeigt Ergebnis, Logs und welche Aktionen ausgeführt würden. Vor save_script immer testen.",
+				"Zeigt Ergebnis, Logs und welche Aktionen ausgeführt würden. Vor save_script immer testen. " +
+				"Für ein Haus ohne Viessmann (installationId beginnt mit haus-) nur installationId angeben.",
 			Parameters: aiSchema(aiWithDevice(map[string]interface{}{
 				"code":     str("Skript-Code"),
 				"scriptId": str("Optional: ID eines gespeicherten Skripts, um dessen Variablen zu verwenden"),
-			}), "accountId", "installationId", "gatewaySerial", "deviceId", "code"),
+			}), "installationId", "code"),
 			Run: func(ctx context.Context, args map[string]interface{}) (string, error) {
 				device := scriptDevice{
 					AccountID:      argString(args, "accountId", ""),
@@ -646,8 +665,9 @@ func aiScriptTools() []aiTool {
 		{
 			Name: "save_script",
 			Description: "Speichert ein Automatisierungs-Skript (neu oder Änderung). Aktive Skripte ändern die Anlage automatisch nach Zeitplan. " +
-				"Vorher mit test_script prüfen.",
-			Parameters: aiSchema(scriptProps, "name", "schedule", "enabled", "code", "accountId", "installationId", "gatewaySerial", "deviceId"),
+				"Vorher mit test_script prüfen. Ein Skript gehört zu einem Viessmann-Gerät (accountId, installationId, gatewaySerial, deviceId) " +
+				"oder zu einem Haus ohne Viessmann (nur installationId, beginnt mit haus-).",
+			Parameters: aiSchema(scriptProps, "name", "schedule", "enabled", "code", "installationId"),
 			Write:      true,
 			Run: func(ctx context.Context, args map[string]interface{}) (string, error) {
 				enabled, _ := args["enabled"].(bool)

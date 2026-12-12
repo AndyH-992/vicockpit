@@ -89,7 +89,7 @@ func scriptsEnsureTables() error {
 		updated_at TEXT NOT NULL,
 		PRIMARY KEY (script_id, warning_id)
 	);
-	`)
+	` + externalValuesTableSQL() + localHousesTableSQL())
 	return err
 }
 
@@ -154,10 +154,12 @@ func validateScriptDefinition(s *Script) error {
 	if _, err := cron.ParseStandard(s.Schedule); err != nil {
 		return fmt.Errorf("ungültiger Zeitplan %q: %v", s.Schedule, err)
 	}
-	if s.AccountID == "" || s.InstallationID == "" || s.GatewaySerial == "" {
+	if isLocalHouse(s.InstallationID) {
+		// House without Viessmann devices: the script belongs to the house
+		s.AccountID, s.GatewaySerial, s.DeviceID = "", "", ""
+	} else if s.AccountID == "" || s.InstallationID == "" || s.GatewaySerial == "" {
 		return fmt.Errorf("Gerät fehlt (accountId, installationId, gatewaySerial)")
-	}
-	if s.DeviceID == "" {
+	} else if s.DeviceID == "" {
 		s.DeviceID = "0"
 	}
 	if strings.TrimSpace(s.Code) == "" {
@@ -260,7 +262,8 @@ func scriptRecordRun(s *Script, trigger string, res *scriptRunResult) {
 	now := time.Now().UTC().Format(time.RFC3339)
 	relevant := res.Status != "ok" || trigger != "schedule"
 	for _, a := range res.Actions {
-		if a.Status == "executed" || a.Status == "error" {
+		// A snapshot taken every few minutes would push errors out of the kept runs
+		if a.Status == "error" || (a.Status == "executed" && a.Function != "requestSnapshot") {
 			relevant = true
 		}
 	}

@@ -46,6 +46,16 @@
 
 .st-loading { justify-content: center; }
 
+/* Name field and button under the houses without Viessmann */
+.st-house-add {
+    display: flex;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+}
+
+.st-house-add .vc-input { flex: 1; min-width: 0; }
+.st-list .vc-rows:empty { display: none; }
+
 .st-account__actions {
     display: flex;
     flex: none;

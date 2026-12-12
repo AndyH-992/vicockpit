@@ -206,7 +206,8 @@
 
     function deviceLabel(d) {
         const found = state.devices.find((x) => deviceKey(x) === deviceKey(d));
-        if (!found) return d.installationId + ' / ' + d.gatewaySerial;
+        if (!found) return d.gatewaySerial ? d.installationId + ' / ' + d.gatewaySerial : d.installationId;
+        if (found.local) return found.installationName || found.installationId;
         return (found.installationName || found.installationId) + ' – ' + found.modelId.replace(/^E3_/, '');
     }
 
@@ -291,7 +292,9 @@
         state.devices.forEach((d) => {
             const o = document.createElement('option');
             o.value = deviceKey(d);
-            o.textContent = (d.installationName || d.installationId) + ' – ' + d.modelId.replace(/^E3_/, '') + ' (' + d.accountName + ')';
+            o.textContent = d.local
+                ? (d.installationName || d.installationId) + ' – Haus ohne Viessmann'
+                : (d.installationName || d.installationId) + ' – ' + d.modelId.replace(/^E3_/, '') + ' (' + d.accountName + ')';
             sel.appendChild(o);
         });
         if (selected) {

@@ -9,6 +9,7 @@
     // Same time range as the event log uses by default, so both share the backend cache
     const EVENT_DAYS = 1;
     const MAX_ROWS = 6;
+    const MAX_MEASUREMENTS = 12;   // Readouts in the card of values recorded by scripts
 
     const AREAS = {
         heating: { title: 'Heizung', icon: 'heating', href: '/dashboard' },
@@ -549,18 +550,37 @@
             if (typeof room.humidity === 'number') details.push(number(room.humidity, 0) + ' % Feuchte');
             if (room.windowOpen) details.push('Fenster offen');
             if (room.condensationRisk) details.push('Kondensationsgefahr');
+            if (room.stale) details.push('veraltet, Stand ' + time(room.updatedAt));
 
             const value = h('span', { class: 'vc-row__value' }, typeof room.temperature === 'number' ? plain(degrees(room.temperature)) : '–');
             if (typeof room.heatingSetpoint === 'number') {
                 value.append(' ', h('small', { class: 'is-setpoint', text: 'Soll ' + plain(degrees(room.heatingSetpoint)) }));
             }
             return row({
-                lamp: room.windowOpen || room.condensationRisk ? 'warn' : undefined,
+                lamp: room.windowOpen || room.condensationRisk || room.stale ? 'warn' : undefined,
                 title: title(room),
                 sub: details.join(' · '),
                 value,
             });
         }), rooms.length > MAX_ROWS ? (rooms.length - MAX_ROWS) + ' weitere' : null));
+    }
+
+    // Values scripts record with record() for this house, e.g. PV power or a power meter
+    function renderMeasurements(measureCard, series) {
+        measureCard.fill(h('div', { class: 'vc-readouts' }, series.slice(0, MAX_MEASUREMENTS).map((s) => {
+            const last = s.points[s.points.length - 1];
+            const digits = Math.abs(last[1]) >= 100 ? 0 : 1;
+            const el = h('div', { class: 'vc-readout' },
+                h('div', { class: 'vc-label', text: s.name }),
+                h('div', { class: 'vc-readout__value' }, number(last[1], digits),
+                    s.unit ? h('span', { class: 'vc-readout__unit', text: s.unit }) : null),
+                h('div', { class: 'vc-readout__sub', text: 'Stand ' + time(last[0]) }));
+            const curve = window.ViCockpit.spark({
+                points: s.points.map((p) => ({ t: p[0], v: p[1] })), value: last[1], unit: s.unit, label: s.name, digits,
+            });
+            if (curve) el.append(curve);
+            return el;
+        })), series.length > MAX_MEASUREMENTS ? rows([], (series.length - MAX_MEASUREMENTS) + ' weitere') : null);
     }
 
     function renderVentilation(ventilationCard, entries) {
@@ -750,13 +770,27 @@
                 });
             }
 
-            const eventsCard = add(card('events', 'Meldungen', 'events', { href: '/events', linkText: 'Alle Ereignisse' }), main);
-            task(eventsCard, async () => {
-                const events = await fetchJSON('/api/events?days=' + EVENT_DAYS);
-                if (current === run) renderEvents(eventsCard, house, events || [], lamps);
+            // Recorded by scripts; the card only stays when there are values of the last 24 hours
+            const measureCard = add(card('measurements', 'Messwerte', 'chart'), house.local ? main : side);
+            task(measureCard, async () => {
+                const data = await fetchJSON('/api/external-values/data?installationId=' + encodeURIComponent(house.installationId) + '&hours=24');
+                if (current !== run) return;
+                const series = ((data && data.series) || []).filter((s) => s.points.length);
+                if (series.length) renderMeasurements(measureCard, series);
+                else if (house.local) measureCard.note('Noch keine Messwerte. Ein Skript zeichnet sie mit record(name, wert, einheit) auf.');
+                else measureCard.el.remove();
             });
 
-            renderDevices(add(card('devices', 'Kommunikation', 'gateway'), side), house);
+            // A house without Viessmann devices has neither Viessmann messages nor gateways
+            if (!house.local) {
+                const eventsCard = add(card('events', 'Meldungen', 'events', { href: '/events', linkText: 'Alle Ereignisse' }), main);
+                task(eventsCard, async () => {
+                    const events = await fetchJSON('/api/events?days=' + EVENT_DAYS);
+                    if (current === run) renderEvents(eventsCard, house, events || [], lamps);
+                });
+
+                renderDevices(add(card('devices', 'Kommunikation', 'gateway'), side), house);
+            }
         }
 
         await Promise.all(tasks);

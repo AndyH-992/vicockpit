@@ -10,6 +10,7 @@ let customTemperatureDate = null;
 let availableDataFields = new Set();
 let selectedFields = new Set();
 let cachedTemperatureData = null;  // Store current data for re-rendering
+let externalSeries = [];           // Values scripts recorded with record() for this house (category "Extern")
 let savedFieldsLoaded = false;     // Flag: persisted fields loaded once from localStorage
 // A click on a small curve shows that series (focusTemperatureSeries). From the overview it comes as
 // ?series=… in the address the page was opened with; the page drops it from the address right away.
@@ -559,6 +560,11 @@ async function loadTemperatureData(silent = false) {
             apiUrl += `&hours=${hours}`;
         }
 
+        // Values recorded by scripts for this house, same period; without them the chart works as before
+        const externalUrl = '/api/external-values/data?installationId=' + encodeURIComponent(currentInstallationId) +
+            apiUrl.slice(apiUrl.indexOf('&limit=')).replace(/&limit=\d+/, '');
+        const externalRequest = fetch(externalUrl).then(r => r.ok ? r.json() : null).catch(() => null);
+
         // Fetch data from API with gateway and device filter
         const response = await fetch(apiUrl);
         if (run !== temperatureLoadRun) return;
@@ -582,6 +588,9 @@ async function loadTemperatureData(silent = false) {
 
         // Cache data for re-rendering when display options change
         cachedTemperatureData = result.data;
+        const external = await externalRequest;
+        if (run !== temperatureLoadRun) return;
+        registerExternalFields(external && external.success ? external.series : []);
 
         // Update available fields and filters
         updateAvailableFields(result.data);
@@ -677,6 +686,8 @@ function updateAvailableFields(data) {
         });
     });
 
+    externalSeries.forEach(s => { if (s.points.length) availableDataFields.add(externalField(s.name)); });
+
     // Auto-select important fields if nothing selected yet, or if another device offers none of the selected ones
     if (selectedFields.size === 0 || ![...selectedFields].some(f => availableDataFields.has(f))) {
         let hasHotWaterBuffer = false; // default: show heating circuit (IDU)
@@ -736,6 +747,30 @@ function updateAvailableFields(data) {
         }
 		
     }
+}
+
+// Series key of a value recorded by a script with record(name, …)
+function externalField(name) {
+    return 'ext:' + name;
+}
+
+// Fields of the category "Extern" for the values scripts recorded for this house. Temperatures share
+// the left axis, everything else the right one; colours follow the order of the names.
+function registerExternalFields(series) {
+    Object.keys(CHART_FIELDS).forEach(key => { if (CHART_FIELDS[key].external) delete CHART_FIELDS[key]; });
+    externalSeries = series || [];
+    CHART_CATEGORIES['Extern'] = externalSeries.map(s => externalField(s.name));
+    externalSeries.forEach((s, i) => {
+        CHART_FIELDS[externalField(s.name)] = {
+            label: s.name + (s.unit ? ' (' + s.unit + ')' : ''),
+            name: s.name,
+            axis: s.unit === '°C' ? 0 : 2,
+            color: (i % 8) + 1,
+            dash: i >= 8 ? 'dashed' : 'solid',
+            unit: s.unit || '',
+            external: true
+        };
+    });
 }
 
 // Render filter checkboxes
@@ -876,7 +911,17 @@ function renderTemperatureChart(data) {
         if (def.unit) unitOf[name] = def.unit;
 
         const seriesData = [];
-        data.forEach((d, index) => {
+        if (def.external) {
+            // Own points, at the times the script recorded them
+            const points = (externalSeries.find(s => externalField(s.name) === field) || { points: [] }).points;
+            const gaps = recordingGaps(points.map(p => p[0]));
+            points.forEach((p, index) => {
+                if (gaps.has(index)) seriesData.push([(points[index - 1][0] + p[0]) / 2, null]);
+                seriesData.push([p[0], p[1]]);
+            });
+            numericSeries.add(name);
+        }
+        if (!def.external) data.forEach((d, index) => {
             const value = d[field];
             // Convert boolean to number for chart
             let numValue;

@@ -36,6 +36,7 @@
     const urlInstallationId = new URLSearchParams(window.location.search).get('installationId');
 
     let currentInstallationId = null;
+    let currentHouseLocal = false;   // House without Viessmann devices: rooms only come from scripts
     let run = 0;
     let reloadTimer = null;
 
@@ -454,7 +455,39 @@
             foot.childNodes.length ? foot : null);
     }
 
+    // Room of another system, set by a script with setExternalRoom: shown, not controlled
+    function renderExternalRoomCard(room) {
+        const hasTemp = isNum(room.temperature);
+        const values = [readout('Ist', hasTemp ? number(room.temperature, 1) : null, '°C', 'xl')];
+        if (isNum(room.humidity)) values.push(readout('Luftfeuchte', number(room.humidity, 0), '%', 'sm'));
+        const hasSetpoint = isNum(room.heatingSetpoint);
+        const scale = hasTemp || hasSetpoint ? tape(hasTemp ? room.temperature : null, hasSetpoint ? room.heatingSetpoint : null) : null;
+        const updated = new Date(room.updatedAt);
+        const stamp = isNaN(updated) ? '' : updated.toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+
+        const flags = [];
+        if (room.windowOpen) flags.push(chip('Fenster offen', 'warn', 'rm-window'));
+        if (room.stale) flags.push(chip('Veraltet', 'warn', null, 'Das Skript hat den Raum seit ' + stamp + ' nicht aktualisiert'));
+
+        return card('room', { 'data-room-id': room.roomId }, {
+            state: room.windowOpen || room.stale ? 'warn' : null,
+            head: cardHead({
+                editor: { title: h('h3', { class: 'vc-card__title', text: room.roomName }), input: null, buttons: null },
+                sub: stamp ? 'Stand ' + stamp : '',
+                chips: chip('Extern', null, null, 'Gesetzt von einem Skript mit setExternalRoom, hier nur zum Ansehen'),
+            }),
+            body: [
+                h('div', { class: 'rm-values' }, values),
+                scale ? scale.el : null,
+                flags.length ? h('div', { class: 'rm-flags' }, flags) : null,
+            ],
+            controls: hasSetpoint ? [controlRow('Soll',
+                h('span', { class: 'rm-setpoint' }, number(room.heatingSetpoint, 1), h('span', { class: 'rm-stepper__unit', text: '°C' })))] : [],
+        });
+    }
+
     function renderRoomCard(room) {
+        if (room.external) return renderExternalRoomCard(room);
         const names = roomNames(room);
         const hasTemp = isNum(room.temperature) && room.temperatureStatus === 'connected';
         const hasHumidity = isNum(room.humidity) && room.humidityStatus === 'connected';
@@ -881,7 +914,15 @@
                 h('span', { text: 'Die Räume konnten nicht geladen werden (' + roomsError + '). Die Geräte werden trotzdem angezeigt.' })));
         }
 
-        if (!categories.length && !rooms.length) {
+        if (!categories.length && !rooms.length && currentHouseLocal) {
+            const scripts = h('a', { class: 'vc-btn vc-btn--primary', href: '/scripts' }, h('span', { text: 'Zu den Skripten' }));
+            parts.push(h('div', { class: 'vc-card vc-statecard' },
+                h('div', { class: 'vc-statecard__lead' },
+                    icon('rooms'),
+                    h('h2', { class: 'vc-statecard__title', text: 'Noch keine Räume' }),
+                    h('p', { class: 'vc-statecard__text', text: 'Dieses Haus hat keine Viessmann-Geräte. Seine Räume kommen aus einem Skript, z. B. mit Werten aus Home Assistant: setExternalRoom("Wohnzimmer", 21.4, 48, 21).' }),
+                    h('div', { class: 'vc-statecard__actions' }, scripts))));
+        } else if (!categories.length && !rooms.length) {
             if (!roomsError) {
                 parts.push(emptyCard('Keine SmartClimate-Geräte oder Räume gefunden', [
                     'Für dieses Haus meldet die Viessmann-API weder eine Raumsteuerung noch Funkgeräte wie Heizkörper-Thermostate, Klimasensoren oder Repeater.',
@@ -1002,6 +1043,7 @@
         // list of houses the parameter of the URL is still tried.
         const house = window.ViCockpit.house();
         currentInstallationId = house ? house.installationId : urlInstallationId;
+        currentHouseLocal = Boolean(house && house.local);
         $('currentInstallation').textContent = house
             ? (house.name || house.location || 'Installation ' + house.installationId)
             : (currentInstallationId ? 'Installation ' + currentInstallationId : 'Räume');

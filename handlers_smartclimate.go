@@ -211,6 +211,12 @@ func smartClimateDevicesHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A house without Viessmann devices has no SmartClimate devices
+	if isLocalHouse(installationID) {
+		writeJSON(w, SmartClimateDashboardResponse{InstallationID: installationID, Categories: []SmartClimateCategory{}})
+		return
+	}
+
 	// Get active accounts
 	activeAccounts, err := GetActiveAccounts()
 	if err != nil {

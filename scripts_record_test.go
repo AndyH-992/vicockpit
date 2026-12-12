@@ -1,0 +1,223 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// withTestEventDB opens an empty database for the test and restores the previous one afterwards
+func withTestEventDB(t *testing.T) {
+	t.Helper()
+	dbMutex.Lock()
+	oldDB, oldInit := eventDB, dbInitialized
+	eventDB, dbInitialized = nil, false
+	dbMutex.Unlock()
+	t.Cleanup(func() {
+		dbMutex.Lock()
+		if eventDB != nil {
+			eventDB.Close()
+		}
+		eventDB, dbInitialized = oldDB, oldInit
+		dbMutex.Unlock()
+	})
+	if err := InitEventDatabase(filepath.Join(t.TempDir(), "test.db")); err != nil {
+		t.Fatal(err)
+	}
+	if err := scriptsEnsureTables(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestExternalNumber(t *testing.T) {
+	for _, c := range []struct {
+		in   any
+		want float64
+		ok   bool
+	}{
+		{1234.5, 1234.5, true}, {int64(7), 7, true}, {" 891,15 ", 891.15, true}, {"1300", 1300, true},
+		{true, 1, true}, {false, 0, true}, {"unavailable", 0, false}, {"NaN", 0, false}, {map[string]any{}, 0, false},
+	} {
+		got, ok := externalNumber(c.in)
+		if ok != c.ok || (ok && got != c.want) {
+			t.Errorf("externalNumber(%v) = %v, %v; want %v, %v", c.in, got, ok, c.want, c.ok)
+		}
+	}
+}
+
+// record() stores values per house, history("ext:…") reads them back, the chart gets them per name (#318, #313)
+func TestScriptRecordAndHistory(t *testing.T) {
+	withTestEventDB(t)
+	if _, err := eventDB.Exec(`UPDATE temperature_log_settings SET enabled = 1`); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	device := scriptDevice{AccountID: "a", InstallationID: "house1", GatewaySerial: "gw", DeviceID: "0"}
+	run := func(code string, at time.Time, dryRun bool) *scriptRunResult {
+		t.Helper()
+		rc := &scriptRun{ctx: context.Background(), device: device, dryRun: dryRun, now: at,
+			state: map[string]any{}, stateSet: map[string]bool{}, httpCache: map[string]any{}}
+		return rc.run(code)
+	}
+
+	// Testlauf: nothing stored
+	if res := run(`record("wp_leistung", 900, "W")`, now, true); res.Status != "ok" {
+		t.Fatalf("dry run: %+v", res)
+	}
+	var count int
+	eventDB.QueryRow(`SELECT COUNT(*) FROM external_values`).Scan(&count)
+	if count != 0 {
+		t.Fatalf("dry run stored %d values", count)
+	}
+
+	// A power meter every minute: 900 W, a spike, a decimal comma as Home Assistant sends it
+	for i, v := range []string{`900`, `910`, `1990`, `"905,5"`, `920`} {
+		if res := run(`record("wp_leistung", `+v+`, "W")`, now.Add(time.Duration(i-4)*time.Minute), false); res.Status != "ok" {
+			t.Fatalf("record %s: %+v", v, res)
+		}
+	}
+	// nil (a failed httpGet) and "unavailable" (Home Assistant) record nothing and do not stop the script
+	if res := run(`record("pv", nil, "W"); record("pv", "unavailable", "W"); true`, now, false); res.Status != "ok" || len(res.Logs) != 2 {
+		t.Fatalf("record nil: %+v", res)
+	}
+	// Another house does not mix in
+	other := device
+	other.InstallationID = "house2"
+	rc := &scriptRun{ctx: context.Background(), device: other, now: now, state: map[string]any{}, stateSet: map[string]bool{}}
+	if res := rc.run(`record("wp_leistung", 5)`); res.Status != "ok" {
+		t.Fatalf("record other house: %+v", res)
+	}
+
+	since := now.Add(-10 * time.Minute).Format(time.RFC3339)
+	for agg, want := range map[string]any{"median": 910.0, "max": 1990.0, "min": 900.0, "count": int64(5), "last": 920.0} {
+		got, err := scriptExternalHistory(context.Background(), eventDB, "house1", "wp_leistung", agg, since)
+		if err != nil || got != want {
+			t.Errorf("history ext %s = %v (%T), %v; want %v", agg, got, got, err, want)
+		}
+	}
+	if got, _ := scriptExternalHistory(context.Background(), eventDB, "house1", "unbekannt", "median", since); got != nil {
+		t.Errorf("unknown name = %v, want nil", got)
+	}
+
+	series, err := getExternalSeries(eventDB, "house1", now.Add(-time.Hour), now.Add(time.Minute))
+	if err != nil || len(series) != 1 || series[0].Name != "wp_leistung" || series[0].Unit != "W" || len(series[0].Points) != 5 {
+		t.Fatalf("series = %+v, %v", series, err)
+	}
+	if series[0].Points[3][1] != 905.5 {
+		t.Errorf("decimal comma stored as %v", series[0].Points[3][1])
+	}
+
+	// The chart endpoint
+	w := httptest.NewRecorder()
+	externalValuesDataHandler(w, httptest.NewRequest("GET", "/api/external-values/data?installationId=house1&hours=2", nil))
+	var body struct {
+		Success bool             `json:"success"`
+		Series  []ExternalSeries `json:"series"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || !body.Success || len(body.Series) != 1 {
+		t.Fatalf("handler: %s", w.Body.String())
+	}
+
+	// A variable named like a built-in function gets a German hint
+	if res := run(`let values = 1; values`, now, true); res.Status != "error" || !strings.Contains(res.Error, "values ist eine eingebaute Funktion") {
+		t.Errorf("builtin name: %+v", res)
+	}
+
+	// Wrong input stops the script with a message
+	for code, want := range map[string]string{
+		`record("a/b", 1)`:      "name",
+		`record("x", {"a": 1})`: "Zahl",
+		`record("x")`:           "value",
+	} {
+		if res := run(code, now, false); res.Status != "error" || !strings.Contains(res.Error, want) {
+			t.Errorf("%s: %+v, want error with %q", code, res, want)
+		}
+	}
+
+	// Old values go with the retention of the data recording
+	if _, err := eventDB.Exec(`INSERT INTO external_values (house_id, name, timestamp, value) VALUES ('house1', 'alt', ?, 1)`,
+		now.AddDate(0, 0, -100).Format(time.RFC3339)); err != nil {
+		t.Fatal(err)
+	}
+	if err := CleanupOldExternalValues(90); err != nil {
+		t.Fatal(err)
+	}
+	eventDB.QueryRow(`SELECT COUNT(*) FROM external_values WHERE name = 'alt'`).Scan(&count)
+	if count != 0 {
+		t.Error("old value kept")
+	}
+}
+
+func TestScriptRecordNameLimit(t *testing.T) {
+	withTestEventDB(t)
+	now := time.Now()
+	for i := 0; i < externalValuesMaxNames; i++ {
+		if err := saveExternalValue(eventDB, "h", "n"+string(rune('A'+i%26))+string(rune('a'+i/26)), "", 1, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := saveExternalValue(eventDB, "h", "nAa", "", 2, now); err != nil {
+		t.Errorf("known name refused: %v", err)
+	}
+	if err := saveExternalValue(eventDB, "h", "neu", "", 1, now); err == nil {
+		t.Error("name above the limit accepted")
+	}
+	if err := saveExternalValue(eventDB, "anderes", "neu", "", 1, now); err != nil {
+		t.Errorf("limit counts per house: %v", err)
+	}
+}
+
+// requestSnapshot(): nothing in a test run beyond saying it would, at most one snapshot per minute
+func TestScriptRequestSnapshotGuards(t *testing.T) {
+	withTestEventDB(t)
+	device := scriptDevice{AccountID: "a", InstallationID: "inst", GatewaySerial: "gw", DeviceID: "0"}
+	now := time.Now().UTC().Truncate(time.Second)
+	run := func(dryRun bool) scriptAction {
+		t.Helper()
+		rc := &scriptRun{ctx: context.Background(), device: device, dryRun: dryRun, now: now, state: map[string]any{}, stateSet: map[string]bool{}}
+		rc.run(`requestSnapshot()`)
+		if len(rc.actions) != 1 {
+			t.Fatalf("actions = %+v", rc.actions)
+		}
+		return rc.actions[0]
+	}
+
+	if a := run(true); a.Status != "error" || !strings.Contains(a.Detail, "Datenaufzeichnung") {
+		t.Errorf("recording off: %+v", a)
+	}
+	eventDB.Exec(`UPDATE temperature_log_settings SET enabled = 1`)
+	if a := run(true); a.Status != "dry-run" {
+		t.Errorf("test run: %+v", a)
+	}
+	flow := 1000.0
+	if err := SaveTemperatureSnapshot(&TemperatureSnapshot{Timestamp: now.Add(-30 * time.Second), InstallationID: "inst", GatewayID: "gw",
+		DeviceID: "0", AccountID: "a", AccountName: "A", SampleInterval: 5, VolumetricFlow: &flow}); err != nil {
+		t.Fatal(err)
+	}
+	if a := run(false); a.Status != "recently-done" {
+		t.Errorf("snapshot 30 s ago: %+v", a)
+	}
+}
+
+// The examples of docs/SCRIPTS.md for record and requestSnapshot compile
+func TestScriptRecordExamplesCompile(t *testing.T) {
+	docs := scriptDocs()
+	start := strings.Index(docs, "## Externe Werte aufzeichnen")
+	end := strings.Index(docs, "## Beispiele")
+	if start < 0 || end < start {
+		t.Fatal("section missing")
+	}
+	blocks := strings.Split(docs[start:end], "```")
+	if len(blocks) < 5 {
+		t.Fatalf("expected two examples, got %d blocks", len(blocks))
+	}
+	for i := 1; i < len(blocks); i += 2 {
+		if err := validateScript(blocks[i]); err != nil {
+			t.Errorf("example %d: %v\n%s", i/2+1, err, blocks[i])
+		}
+	}
+}

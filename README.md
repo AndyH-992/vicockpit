@@ -1089,6 +1089,16 @@ Für Home Assistant den Token als Header mitgeben: `toNumber(httpGet("http://hom
 
 Docker: Dateien für `readFile` z.B. per Volume einbinden: `./sensoren:/config/script-files:ro`.
 
+Mit `record(name, value, unit)` zeichnet ein Skript solche Werte für das Haus auf, z.B. die Leistung der Wärmepumpe von einem Stromzähler oder eine Raumtemperatur aus Home Assistant. Sie erscheinen im Verlauf der Heizungsseite unter „Extern“ und lassen sich mit `history("ext:name", 60, "avg")` auswerten. `requestSnapshot()` speichert sofort eine zusätzliche Aufnahme der Heizung, z.B. wenn der Zähler den Start der Wärmepumpe zeigt (höchstens eine pro Minute).
+
+```
+// Zeitplan * * * * *: Leistung vom Shelly 3EM aufzeichnen, bei einem Sprung sofort eine Aufnahme der Heizung speichern
+let p = record("wp_leistung", httpGet("http://192.168.1.20/status", "total_power"), "W");
+let before = get("p", p);
+set("p", p);
+p != nil && before != nil && abs(p - before) > 300 ? requestSnapshot() : false
+```
+
 ### Eigene Warn- und Wartungshinweise
 
 Skripte können eigene Hinweise dauerhaft oben auf jeder Seite anzeigen, z.B. wenn der Volumenstrom schleichend sinkt, weil sich der Filter der Außeneinheit zusetzt. Die Überwachungslogik steckt im Skript, ViCockpit speichert und zeigt die Hinweise an, auch nach einem Neustart.
@@ -1312,6 +1322,7 @@ Alle Steuerungs-Endpoints invalidieren automatisch den Feature-Cache und geben b
 - `GET /api/scripts/docs` - Dokumentation (Markdown)
 - `GET /api/scripts/devices` - Geräte, an die Skripte gebunden werden können
 - `GET /api/script-warnings?all=1` - Von Skripten gesetzte Hinweise (`setWarning`), ohne `all` nur nicht ausgeblendete
+- `GET /api/external-values/data?installationId=…&hours=24` - Mit `record` aufgezeichnete Werte eines Hauses, je Name eine Reihe (alternativ `startTime`/`endTime` in RFC 3339)
 - `POST /api/script-warnings/dismiss` - Hinweis im Banner ausblenden (`{"scriptId": "...", "id": "..."}`)
 - `GET /api/weather` - Wetter-Einstellungen (ohne API-Key) und Wetter aus dem Cache
 - `POST /api/weather/settings/set` - Wetter-Einstellungen speichern und Wetter abrufen (`apiKey`, `location`, `country`, `refreshMinutes`; leerer `apiKey` behält den gespeicherten, `{"remove": true}` entfernt die Einstellungen)

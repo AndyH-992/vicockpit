@@ -115,6 +115,64 @@ Antworten, die kein JSON sind (HTML, Prometheus-Metriken), kommen als Text zurü
 Umgebungsvariable ` + "`SCRIPT_FILES_DIR`" + ` festgelegt, Standard ist der Unterordner ` + "`script-files`" + ` im Config-Verzeichnis
 (Container: ` + "`/config/script-files`" + `). Im Container z.B. per Volume einbinden: ` + "`./sensoren:/config/script-files:ro`" + `.
 
+## Externe Werte aufzeichnen
+
+` + "`record(name, value, unit)`" + ` speichert einen Messwert aus einem anderen System zum Haus des Skripts, z.B. die Leistung
+der Wärmepumpe von einem Stromzähler, die PV-Leistung oder eine Raumtemperatur aus Home Assistant. Die Werte erscheinen im Verlauf
+der Heizungsseite in der Gruppe „Extern“, Werte mit der Einheit ` + "`\"°C\"`" + ` auf der Temperaturachse, alle anderen rechts.
+Im Skript liest ` + "`history(\"ext:name\", minuten, agg)`" + ` sie wieder, mit denselben Auswertungen wie für die übrigen Spalten.
+
+- Aufgezeichnet wird nur bei eingeschalteter Datenaufzeichnung und nicht im Testlauf; dort steht der Wert im Log.
+- Die Werte bleiben so lange wie die übrigen Verlaufsdaten (Einstellungen, Datenaufzeichnung).
+- Name: bis 40 Zeichen aus Buchstaben, Ziffern, Leerzeichen, ` + "`_ . -`" + `. Höchstens 50 verschiedene Namen pro Haus.
+- ` + "`nil`" + ` (z.B. wenn der Zähler nicht antwortet) zeichnet nichts auf und hält das Skript nicht an.
+
+` + "`requestSnapshot()`" + ` speichert sofort eine zusätzliche Aufnahme der Heizung, statt auf den nächsten Takt der
+Datenaufzeichnung zu warten. So sind Start und Stopp der Wärmepumpe im Verlauf genau zu sehen. Höchstens eine Aufnahme pro
+Minute und Gerät; jede kostet einen Abruf bei Viessmann und unterbleibt, wenn das API-Limit erreicht ist.
+
+**Leistung vom Shelly 3EM** (Zeitplan ` + "`* * * * *`" + `): jede Minute aufzeichnen, bei einem Sprung um mehr als
+300 W sofort eine Aufnahme speichern:
+
+` + "```" + `
+let p = record("wp_leistung", httpGet("http://192.168.1.20/status", "total_power"), "W");  // Pro 3EM: /rpc/EM.GetStatus?id=0, "total_act_power"
+let before = get("p", p);
+set("p", p);
+p != nil && before != nil && abs(p - before) > 300 ? requestSnapshot() : false
+` + "```" + `
+
+**Raumtemperatur aus Home Assistant** (Zeitplan ` + "`*/5 * * * *`" + `):
+
+` + "```" + `
+let ha = {"Authorization": "Bearer TOKEN"};
+record("Wohnzimmer", httpGet("http://homeassistant:8123/api/states/sensor.wohnzimmer_temperatur", "state", ha), "°C")
+` + "```" + `
+
+## Räume und Häuser ohne Viessmann
+
+` + "`setExternalRoom(name, temperature, humidity, setpoint, windowOpen)`" + ` zeigt einen Raum aus einem anderen System auf der
+Räume-Seite und in der Übersicht an, z.B. Homematic-Thermostate über Home Assistant. Die Räume sind nur zum Ansehen markiert
+und lassen sich in ViCockpit nicht verstellen. Werte dürfen ` + "`nil`" + ` oder Text sein, ` + "`\"unavailable\"`" + ` zählt als kein Wert.
+Nach 30 Minuten ohne Aktualisierung gilt ein Raum als veraltet, nach 7 Tagen verschwindet er.
+
+Ein Haus ganz ohne Viessmann-Geräte wird in den Einstellungen unter „Häuser ohne Viessmann“ angelegt. Im Skript-Editor
+erscheint es als Ziel „Haus ohne Viessmann“; seine Skripte setzen Räume und zeichnen Messwerte auf, Werte und Aktionen
+einer Heizung gibt es dort nicht.
+
+**Alle Thermostate aus Home Assistant als Räume** (Zeitplan ` + "`*/5 * * * *`" + `). Ein Abruf von ` + "`/api/states`" + `
+liefert alle Entitäten; die Zuordnung Entität → Raumname steht im Skript:
+
+` + "```" + `
+let ha = {"Authorization": "Bearer TOKEN"};
+let states = httpGet("http://homeassistant:8123/api/states", "", ha) ?? [];
+let rooms = {"climate.wohnzimmer": "Wohnzimmer", "climate.kueche": "Küche"};
+let found = filter(states, .entity_id in keys(rooms));
+map(found, setExternalRoom(rooms[.entity_id], .attributes.current_temperature, .attributes.current_humidity, .attributes.temperature));
+let pv = filter(states, .entity_id == "sensor.pv_leistung");
+map(pv, record("PV", .state, "W"));
+len(found)
+` + "```" + `
+
 ## Beispiele
 
 **Warmwasser abhängig von der Außentemperatur** (Zeitplan ` + "`*/5 * * * *`" + `). Der Mittelwert über 2 Stunden und

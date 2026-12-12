@@ -41,6 +41,7 @@ type StructureHouse struct {
 	InstallationID string `json:"installationId"`
 	// AccountID is the account the house belongs to, for the device settings
 	AccountID string             `json:"accountId,omitempty"`
+	Local     bool               `json:"local,omitempty"` // House without Viessmann devices (houses_local.go)
 	Name      string             `json:"name"`
 	Location  string             `json:"location"`
 	Areas     []StructureArea    `json:"areas"`
@@ -268,6 +269,13 @@ func structureHandler(w http.ResponseWriter, r *http.Request) {
 		})
 		house.AccountID = owners[installationID]
 		houses = append(houses, house)
+	}
+	withRooms := housesWithExternalRooms()
+	for i := range houses {
+		addExternalRoomsArea(&houses[i], withRooms[houses[i].InstallationID])
+	}
+	for _, local := range listLocalHouses() {
+		houses = append(houses, localStructureHouse(local))
 	}
 
 	// Map iteration is random: keep the order of the houses stable

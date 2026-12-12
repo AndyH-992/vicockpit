@@ -31,6 +31,10 @@ type Room struct {
 	ChildLock         string                 `json:"childLock,omitempty"`      // "active" or "inactive"
 	OperatingState    string                 `json:"operatingState,omitempty"` // "energySaving" or "heating"
 	RawFeatures       map[string]interface{} `json:"rawFeatures,omitempty"`
+	// Rooms set by a script with setExternalRoom (houses_local.go): read only, negative roomId
+	External  bool   `json:"external,omitempty"`
+	UpdatedAt string `json:"updatedAt,omitempty"`
+	Stale     bool   `json:"stale,omitempty"` // Not updated for 30 minutes
 }
 
 // RoomsResponse is the response for rooms listing
@@ -247,6 +251,12 @@ func roomsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A house without Viessmann devices only has the rooms its scripts set
+	if local := getLocalHouse(installationID); local != nil {
+		writeJSON(w, RoomsResponse{InstallationID: installationID, Description: local.Name, Rooms: externalRooms(installationID)})
+		return
+	}
+
 	// Get active accounts
 	activeAccounts, err := GetActiveAccounts()
 	if err != nil {
@@ -313,6 +323,9 @@ func roomsHandler(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+
+	// Rooms of other systems, set by scripts (#313)
+	allRooms = append(allRooms, externalRooms(installationID)...)
 
 	response := RoomsResponse{
 		InstallationID: installationID,

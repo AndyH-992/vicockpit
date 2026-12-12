@@ -283,6 +283,9 @@ cleanup:
 	if err != nil {
 		log.Printf("Error cleaning up old temperature snapshots: %v", err)
 	}
+	if err := CleanupOldExternalValues(settings.RetentionDays); err != nil {
+		log.Printf("Error cleaning up old external values: %v", err)
+	}
 
 	// Log statistics
 	totalCount, _ := GetTemperatureSnapshotCount()

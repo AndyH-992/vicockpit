@@ -60,9 +60,9 @@ func indexHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The login page is only needed while no ViCare access is known at all: neither the
+	// The login page is only needed while no ViCare access and no house without Viessmann is known: neither the
 	// credentials of earlier versions nor an account of the account list
-	if currentCreds == nil && !hasAccounts() {
+	if currentCreds == nil && !hasAccounts() && len(listLocalHouses()) == 0 {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}

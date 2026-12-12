@@ -62,7 +62,7 @@ stehen ebenfalls zur Verfügung (siehe expr-Dokumentation). Schleifen gibt es ni
 | `dhwMode()` | Warmwasser-Betriebsart, z.B. "efficient", "off". |  |
 | `feature(name)` | Wert (properties.value) eines beliebigen Viessmann-Features oder nil. Feature-Namen siehe Dashboard / /api/features. | `feature("heating.circuits.0.heating.curve") ?? 0` |
 | `featureProp(name, property)` | Beliebige Eigenschaft eines Features, z.B. slope der Heizkurve oder active des Verdichters. | `featureProp("heating.circuits.0.heating.curve", "slope")` |
-| `history(column, minutes, agg)` | Aggregat einer Spalte der Temperatur-Historie dieses Geräts über die letzten Minuten. agg: "avg", "min", "max", "sum", "count", "last", "median" (mittlerer Wert, unempfindlich gegen einzelne Ausreißer). Spalten wie outside_temp, dhw_temp, supply_temp, compressor_power (W), thermal_power (kW), compressor_active, volumetric_flow (l/h), internal_pump_target/internal_pump_current (Pumpenleistung Soll/Ist in %), four_way_valve (Stellung des 4/3-Wege-Ventils als Text, z.B. "climateCircuitOne" Heizen, "domesticHotWater" Warmwasser). Benötigt aktiviertes Temperatur-Logging. | `history("outside_temp", 120, "avg") > 18` |
+| `history(column, minutes, agg)` | Aggregat einer Spalte der Temperatur-Historie dieses Geräts über die letzten Minuten. agg: "avg", "min", "max", "sum", "count", "last", "median" (mittlerer Wert, unempfindlich gegen einzelne Ausreißer). Spalten wie outside_temp, dhw_temp, supply_temp, compressor_power (W), thermal_power (kW), compressor_active, volumetric_flow (l/h), internal_pump_target/internal_pump_current (Pumpenleistung Soll/Ist in %), four_way_valve (Stellung des 4/3-Wege-Ventils als Text, z.B. "climateCircuitOne" Heizen, "domesticHotWater" Warmwasser). Mit record aufgezeichnete Werte als "ext:name". Benötigt aktiviertes Temperatur-Logging. | `history("outside_temp", 120, "avg") > 18` |
 
 ## Wetter
 
@@ -82,6 +82,9 @@ stehen ebenfalls zur Verfügung (siehe expr-Dokumentation). Schleifen gibt es ni
 
 | Funktion | Beschreibung | Beispiel |
 |---|---|---|
+| `record(name, value[, unit])` | Zeichnet einen Messwert aus einem anderen System für dieses Haus auf (z.B. Stromzähler, PV, Home Assistant, Shelly). Er erscheint im Verlauf der Heizungsseite unter „Extern“ und lässt sich mit history("ext:name", …) auswerten. value: Zahl, Zahl als Text oder true/false; nil oder Text ohne Zahl ("unavailable") zeichnet nichts auf. Nicht im Testlauf. Benötigt aktivierte Datenaufzeichnung; Aufbewahrung wie die übrigen Verlaufsdaten. | `record("wp_leistung", httpGet("http://192.168.1.20/status", "total_power"), "W")` |
+| `requestSnapshot()` | Speichert sofort eine zusätzliche Aufnahme dieses Geräts für den Verlauf, z.B. wenn ein Stromzähler den Start der Wärmepumpe zeigt. Höchstens eine Aufnahme pro Minute, kostet einen Viessmann-Abruf und unterbleibt beim API-Limit. Gibt true zurück, wenn eine Aufnahme gespeichert wurde. | `abs(p - get("p", p)) > 120 ? requestSnapshot() : false` |
+| `setExternalRoom(name, temperature[, humidity[, setpoint[, windowOpen]]])` | Zeigt einen Raum aus einem anderen System (z.B. Homematic über Home Assistant) auf der Räume-Seite und in der Übersicht dieses Hauses an, nur zum Ansehen. Ein erneuter Aufruf mit demselben Namen aktualisiert den Raum. Werte dürfen nil oder Text sein; "unavailable" zählt als kein Wert. windowOpen: true/false oder "on"/"off". Nach 30 Minuten ohne Aktualisierung gilt der Raum als veraltet, nach 7 Tagen verschwindet er. Nicht im Testlauf. | `setExternalRoom("Wohnzimmer", 21.4, 48, 21)` |
 | `httpGet(url[, path][, headers])` | Ruft eine URL im Heimnetz oder Internet ab (HTTP GET, max. 10 s), z.B. evcc, Home Assistant, Shelly, Tasmota, ioBroker. JSON kommt als Map/Liste/Zahl zurück, anderes als Text. path zieht einen einzelnen Wert heraus (siehe Pfade unten), headers ist eine Map, z.B. für Tokens. nil, wenn die Quelle nicht erreichbar ist oder der Pfad nicht existiert (Grund im Log). Jede URL wird pro Lauf nur einmal abgerufen. | `httpGet("http://192.168.1.10:7070/api/state", "grid.power") ?? 0` |
 | `readFile(name[, path][, maxAge])` | Liest eine Datei, die ein anderes Programm schreibt (JSON oder Text), aus dem Verzeichnis für Skript-Dateien (Umgebungsvariable SCRIPT_FILES_DIR, Standard: Unterordner script-files im Config-Verzeichnis, im Container /config/script-files). path wie bei httpGet. maxAge in Minuten: nil, wenn die Datei länger nicht geändert wurde. nil, wenn die Datei fehlt (Grund im Log). | `readFile("sensors.json", "sensor_1", 15)` |
 | `jsonPath(value, path)` | Zieht einen Wert aus einer Map/Liste (z.B. einem vorher mit httpGet geholten Ergebnis) oder aus JSON-Text heraus. nil, wenn der Pfad nicht existiert. | `jsonPath(state, "loadpoints[0].chargePower")` |
@@ -165,6 +168,64 @@ Antworten, die kein JSON sind (HTML, Prometheus-Metriken), kommen als Text zurü
 **Dateien**: `readFile` liest nur aus dem Verzeichnis für Skript-Dateien, Unterordner sind erlaubt. Es wird mit der
 Umgebungsvariable `SCRIPT_FILES_DIR` festgelegt, Standard ist der Unterordner `script-files` im Config-Verzeichnis
 (Container: `/config/script-files`). Im Container z.B. per Volume einbinden: `./sensoren:/config/script-files:ro`.
+
+## Externe Werte aufzeichnen
+
+`record(name, value, unit)` speichert einen Messwert aus einem anderen System zum Haus des Skripts, z.B. die Leistung
+der Wärmepumpe von einem Stromzähler, die PV-Leistung oder eine Raumtemperatur aus Home Assistant. Die Werte erscheinen im Verlauf
+der Heizungsseite in der Gruppe „Extern“, Werte mit der Einheit `"°C"` auf der Temperaturachse, alle anderen rechts.
+Im Skript liest `history("ext:name", minuten, agg)` sie wieder, mit denselben Auswertungen wie für die übrigen Spalten.
+
+- Aufgezeichnet wird nur bei eingeschalteter Datenaufzeichnung und nicht im Testlauf; dort steht der Wert im Log.
+- Die Werte bleiben so lange wie die übrigen Verlaufsdaten (Einstellungen, Datenaufzeichnung).
+- Name: bis 40 Zeichen aus Buchstaben, Ziffern, Leerzeichen, `_ . -`. Höchstens 50 verschiedene Namen pro Haus.
+- `nil` (z.B. wenn der Zähler nicht antwortet) zeichnet nichts auf und hält das Skript nicht an.
+
+`requestSnapshot()` speichert sofort eine zusätzliche Aufnahme der Heizung, statt auf den nächsten Takt der
+Datenaufzeichnung zu warten. So sind Start und Stopp der Wärmepumpe im Verlauf genau zu sehen. Höchstens eine Aufnahme pro
+Minute und Gerät; jede kostet einen Abruf bei Viessmann und unterbleibt, wenn das API-Limit erreicht ist.
+
+**Leistung vom Shelly 3EM** (Zeitplan `* * * * *`): jede Minute aufzeichnen, bei einem Sprung um mehr als
+300 W sofort eine Aufnahme speichern:
+
+```
+let p = record("wp_leistung", httpGet("http://192.168.1.20/status", "total_power"), "W");  // Pro 3EM: /rpc/EM.GetStatus?id=0, "total_act_power"
+let before = get("p", p);
+set("p", p);
+p != nil && before != nil && abs(p - before) > 300 ? requestSnapshot() : false
+```
+
+**Raumtemperatur aus Home Assistant** (Zeitplan `*/5 * * * *`):
+
+```
+let ha = {"Authorization": "Bearer TOKEN"};
+record("Wohnzimmer", httpGet("http://homeassistant:8123/api/states/sensor.wohnzimmer_temperatur", "state", ha), "°C")
+```
+
+## Räume und Häuser ohne Viessmann
+
+`setExternalRoom(name, temperature, humidity, setpoint, windowOpen)` zeigt einen Raum aus einem anderen System auf der
+Räume-Seite und in der Übersicht an, z.B. Homematic-Thermostate über Home Assistant. Die Räume sind nur zum Ansehen markiert
+und lassen sich in ViCockpit nicht verstellen. Werte dürfen `nil` oder Text sein, `"unavailable"` zählt als kein Wert.
+Nach 30 Minuten ohne Aktualisierung gilt ein Raum als veraltet, nach 7 Tagen verschwindet er.
+
+Ein Haus ganz ohne Viessmann-Geräte wird in den Einstellungen unter „Häuser ohne Viessmann“ angelegt. Im Skript-Editor
+erscheint es als Ziel „Haus ohne Viessmann“; seine Skripte setzen Räume und zeichnen Messwerte auf, Werte und Aktionen
+einer Heizung gibt es dort nicht.
+
+**Alle Thermostate aus Home Assistant als Räume** (Zeitplan `*/5 * * * *`). Ein Abruf von `/api/states`
+liefert alle Entitäten; die Zuordnung Entität → Raumname steht im Skript:
+
+```
+let ha = {"Authorization": "Bearer TOKEN"};
+let states = httpGet("http://homeassistant:8123/api/states", "", ha) ?? [];
+let rooms = {"climate.wohnzimmer": "Wohnzimmer", "climate.kueche": "Küche"};
+let found = filter(states, .entity_id in keys(rooms));
+map(found, setExternalRoom(rooms[.entity_id], .attributes.current_temperature, .attributes.current_humidity, .attributes.temperature));
+let pv = filter(states, .entity_id == "sensor.pv_leistung");
+map(pv, record("PV", .state, "W"));
+len(found)
+```
 
 ## Beispiele
 

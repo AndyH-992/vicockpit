@@ -8,7 +8,6 @@ import (
 	"math"
 	"net/http"
 	"regexp"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -142,6 +141,9 @@ func sameNumber(a any, b float64) bool {
 func (rc *scriptRun) loadFeatures() (*DeviceFeatures, error) {
 	if rc.features != nil {
 		return rc.features, nil
+	}
+	if rc.device.GatewaySerial == "" {
+		return nil, errNoViessmannDevice
 	}
 	key := fmt.Sprintf("%s:%s:%s", rc.device.InstallationID, rc.device.GatewaySerial, rc.device.DeviceID)
 	featuresCacheMutex.RLock()
@@ -299,7 +301,7 @@ func (rc *scriptRun) action(fn string, args []any, unchanged bool, h http.Handle
 
 	executed := 0
 	for _, x := range rc.actions {
-		if (x.Status == "executed" || x.Status == "dry-run") && !scriptWarningFuncs[x.Function] {
+		if (x.Status == "executed" || x.Status == "dry-run") && !scriptWarningFuncs[x.Function] && x.Function != "requestSnapshot" {
 			executed++
 		}
 	}
@@ -363,15 +365,7 @@ func scriptHistoryMedian(ctx context.Context, db *sql.DB, col, installationID, g
 		}
 		values = append(values, v)
 	}
-	if len(values) == 0 {
-		return nil, nil
-	}
-	sort.Float64s(values)
-	mid := len(values) / 2
-	if len(values)%2 == 1 {
-		return values[mid], nil
-	}
-	return (values[mid-1] + values[mid]) / 2, nil
+	return medianOf(values), nil
 }
 
 func scriptFunctions() []scriptFunc {
@@ -461,7 +455,7 @@ func scriptFunctions() []scriptFunc {
 				"\"median\" (mittlerer Wert, unempfindlich gegen einzelne Ausreißer). " +
 				"Spalten wie outside_temp, dhw_temp, supply_temp, compressor_power (W), thermal_power (kW), compressor_active, volumetric_flow (l/h), " +
 				"internal_pump_target/internal_pump_current (Pumpenleistung Soll/Ist in %), four_way_valve (Stellung des 4/3-Wege-Ventils als Text, " +
-				"z.B. \"climateCircuitOne\" Heizen, \"domesticHotWater\" Warmwasser). Benötigt aktiviertes Temperatur-Logging.",
+				"z.B. \"climateCircuitOne\" Heizen, \"domesticHotWater\" Warmwasser). Mit record aufgezeichnete Werte als \"ext:name\". Benötigt aktiviertes Temperatur-Logging.",
 			Example: "history(\"outside_temp\", 120, \"avg\") > 18",
 			Impl: func(rc *scriptRun, args []any) (any, error) {
 				col, err := argStr(args, 0, "column")
@@ -480,10 +474,14 @@ func scriptFunctions() []scriptFunc {
 				if err != nil {
 					return nil, err
 				}
+				since := rc.now.Add(-time.Duration(minutes) * time.Minute).UTC().Format(time.RFC3339)
+				// Values recorded with record(name, …) of this house
+				if name, ok := strings.CutPrefix(col, "ext:"); ok {
+					return scriptExternalHistory(rc.ctx, db, rc.device.InstallationID, strings.TrimSpace(name), agg, since)
+				}
 				if !scriptHistoryColumn.MatchString(col) || !columnExists("temperature_snapshots", col) {
 					return nil, fmt.Errorf("unbekannte Spalte %q", col)
 				}
-				since := rc.now.Add(-time.Duration(minutes) * time.Minute).UTC().Format(time.RFC3339)
 				var query string
 				switch agg {
 				case "avg", "min", "max", "sum", "count":
@@ -823,6 +821,8 @@ func scriptFunctions() []scriptFunc {
 			}},
 	}
 	funcs = append(funcs, scriptWeatherFunctions()...)
+	funcs = append(funcs, scriptRecordFunctions()...)
+	funcs = append(funcs, scriptRoomFunctions()...)
 	funcs = append(funcs, scriptExternalFunctions()...)
 	return append(funcs, scriptWarningFunctions()...)
 }
@@ -907,7 +907,11 @@ func (rc *scriptRun) run(code string) *scriptRunResult {
 var scriptHTMLError = regexp.MustCompile(`(?s)<!DOCTYPE.*|<html.*`)
 
 // scriptErrorText shortens errors, e.g. Viessmann error pages returned as HTML
+// expr refuses variables named like its built-in functions (all, values, keys …)
+var scriptBuiltinRedeclared = regexp.MustCompile(`cannot redeclare builtin (\w+)`)
+
 func scriptErrorText(err error) string {
 	msg := scriptHTMLError.ReplaceAllString(err.Error(), "[HTML-Fehlerseite der Viessmann-Cloud]")
+	msg = scriptBuiltinRedeclared.ReplaceAllString(msg, "$1 ist eine eingebaute Funktion und kann kein Variablenname sein, bitte umbenennen")
 	return truncateString(msg, 600)
 }

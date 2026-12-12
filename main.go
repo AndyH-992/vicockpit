@@ -254,6 +254,10 @@ func main() {
 	http.HandleFunc("/api/scripts/docs", scriptsDocsHandler)
 	http.HandleFunc("/api/scripts/devices", scriptsDevicesHandler)
 	http.HandleFunc("/api/script-warnings", scriptWarningsHandler)
+	http.HandleFunc("/api/external-values/data", externalValuesDataHandler)
+	http.HandleFunc("/api/local-houses", localHousesHandler)
+	http.HandleFunc("/api/local-houses/save", localHouseSaveHandler)
+	http.HandleFunc("/api/local-houses/delete", localHouseDeleteHandler)
 	http.HandleFunc("/api/script-warnings/dismiss", scriptWarningsDismissHandler)
 
 	// Weather for scripts (OpenWeatherMap)

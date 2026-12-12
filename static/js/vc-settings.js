@@ -310,6 +310,76 @@
         }
     }
 
+    // ------------------------------------------------------------------
+    // Houses without Viessmann devices
+    // ------------------------------------------------------------------
+
+    async function loadLocalHouses() {
+        try {
+            const data = await getJSON('/api/local-houses', 'Die Häuser konnten nicht geladen werden');
+            $('localHousesList').replaceChildren(...(data.houses || []).map(localHouseRow));
+        } catch (error) {
+            $('localHousesList').replaceChildren(h('div', { class: 'vc-row' },
+                h('span', { class: 'vc-row__sub', text: 'Die Häuser konnten nicht geladen werden: ' + error.message })));
+        }
+    }
+
+    function localHouseRow(house) {
+        const remove = h('button', { type: 'button', class: 'vc-btn vc-btn--danger vc-btn--sm', title: 'Haus löschen' },
+            icon('trash'), h('span', { text: 'Löschen' }));
+        remove.addEventListener('click', () => deleteLocalHouse(house));
+        const open = h('a', { class: 'vc-btn vc-btn--sm', href: '/?installationId=' + encodeURIComponent(house.id) }, h('span', { text: 'Öffnen' }));
+        return h('div', { class: 'vc-row' },
+            icon('overview'),
+            h('span', { class: 'vc-row__main' },
+                h('span', { class: 'vc-row__title', text: house.name }),
+                h('span', { class: 'vc-row__sub', text: house.scripts === 1 ? '1 Skript' : house.scripts + ' Skripte' })),
+            h('span', { class: 'st-account__actions' }, open, remove));
+    }
+
+    async function addLocalHouse(event) {
+        event.preventDefault();
+        const name = $('localHouseName').value.trim();
+        if (!name) {
+            $('localHouseName').focus();
+            return;
+        }
+        const button = $('localHouseAdd');
+        setBusy(button, true, 'Lege an …');
+        try {
+            await postJSON('/api/local-houses/save', { name }, 'Das Haus konnte nicht angelegt werden');
+            $('localHouseName').value = '';
+            toast('Haus „' + name + '“ angelegt', 'ok');
+            await loadLocalHouses();
+            refreshNavigation();
+        } catch (error) {
+            toast('Fehler: ' + error.message, 'error');
+        } finally {
+            setBusy(button, false);
+        }
+    }
+
+    async function deleteLocalHouse(house) {
+        const confirmed = await confirmDialog({
+            title: 'Haus löschen?',
+            body: [
+                ['Das Haus ', h('strong', { text: house.name }), ' wird mit seinen Räumen und aufgezeichneten Messwerten gelöscht.'],
+                house.scripts ? 'Zuerst müssen seine Skripte gelöscht werden.' : 'Das lässt sich nicht rückgängig machen.',
+            ],
+            confirm: 'Haus löschen',
+            danger: true,
+        });
+        if (!confirmed) return;
+        try {
+            await postJSON('/api/local-houses/delete', { id: house.id }, 'Fehler beim Löschen');
+            toast('Haus gelöscht', 'ok');
+            await loadLocalHouses();
+            refreshNavigation();
+        } catch (error) {
+            toast('Fehler beim Löschen: ' + error.message, 'error');
+        }
+    }
+
     function openAddDialog() {
         $('stAddError').hidden = true;
         showDialog($('stAddDialog'), $('accountName'));
@@ -728,6 +798,7 @@
         button.classList.add('is-busy');
         await Promise.all([
             loadAccounts(),
+            loadLocalHouses(),
             archiveChanges.isDirty() ? null : loadArchiveSettings(),
             tempLogChanges.isDirty() ? null : loadTempLogSettings(),
             loadArchiveStats(),
@@ -746,6 +817,7 @@
     $('stRefresh').addEventListener('click', refresh);
     $('stAddOpen').addEventListener('click', openAddDialog);
     $('addAccountForm').addEventListener('submit', addAccount);
+    $('localHouseForm').addEventListener('submit', addLocalHouse);
 
     $('archiveEnabled').addEventListener('change', (event) => toggleArchiveSettings(event.target.checked));
     $('refreshInterval').addEventListener('input', updateApiCallEstimation);

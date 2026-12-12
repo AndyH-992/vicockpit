@@ -44,6 +44,7 @@
 
         <nav class="vc-anchors" id="stAnchors" aria-label="Abschnitte">
             <a href="#konten">Konten</a>
+            <a href="#haeuser">Häuser ohne Viessmann</a>
             <a href="#ereignisarchiv">Ereignisarchiv</a>
             <a href="#datenaufzeichnung">Datenaufzeichnung</a>
             <a href="#api-kontingent">API-Kontingent</a>
@@ -66,6 +67,22 @@
                 </div>
             </div>
             <p class="st-footnote">Nur aktive Konten liefern Ereignisse und Geräte. Ein ausgeschaltetes Konto bleibt gespeichert.</p>
+        </section>
+
+        <!-- Houses without Viessmann devices (houses_local.go) -->
+        <section class="vc-section" id="haeuser">
+            <div class="vc-section__head">
+                <h2 class="vc-section__title">Häuser ohne Viessmann</h2>
+                <span class="vc-section__hint">Räume und Messwerte kommen aus Skripten, z.&nbsp;B. aus Home Assistant</span>
+            </div>
+            <div class="vc-card st-list">
+                <div class="vc-rows" id="localHousesList" aria-live="polite"></div>
+                <form class="st-house-add" id="localHouseForm" novalidate>
+                    <input class="vc-input" type="text" id="localHouseName" maxlength="60" placeholder="Name, z.&nbsp;B. Ferienhaus" aria-label="Name des Hauses" autocomplete="off">
+                    <button type="submit" class="vc-btn" id="localHouseAdd"><svg class="vc-icon"><use href="#vc-i-plus"/></svg><span>Haus anlegen</span></button>
+                </form>
+            </div>
+            <p class="st-footnote">Ein Skript gehört zu einem solchen Haus statt zu einem Gerät: setExternalRoom setzt Räume, record zeichnet Messwerte auf.</p>
         </section>
 
         <!-- Event archive -->

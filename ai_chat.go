@@ -29,6 +29,9 @@ Arbeitsweise:
 - Automatisierungen (z.B. "wenn Außentemperatur > 18 °C, dann Warmwasser 50 °C" oder "täglich um 17 Uhr ..."): Das geht mit ViCockpit-Skripten.
   Lies get_script_docs, schreibe das Skript, prüfe es mit test_script und speichere es mit save_script (bzw. zeige den Code, wenn Schreibzugriff deaktiviert ist).
   Achte auf Hysterese/Mittelwerte gegen ständiges Umschalten und wähle einen sparsamen Zeitplan.
+- Daten aus anderen Systemen: Skripte zeichnen mit record Messwerte auf (Tabelle external_values, z.B. PV, Hausverbrauch) und setzen mit
+  setExternalRoom Räume (external_rooms), z.B. aus Home Assistant oder Prometheus. Es gibt auch Häuser ohne Viessmann (installationId haus-…,
+  in list_devices unter housesWithoutViessmann): Dort gibt es nur diese Daten und Skripte, die zum Haus gehören, keine Live-Werte einer Heizung.
 - Diagramme: Gib einen Codeblock mit Sprache "echarts" und einer gültigen ECharts-Option als reines JSON (keine Funktionen) aus, er wird im Chat gerendert. Nur verwenden, wenn ein Diagramm wirklich hilft.
 `)
 	if allowWrite && autoApprove {

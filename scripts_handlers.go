@@ -132,6 +132,7 @@ type scriptDeviceOption struct {
 	AccountName      string `json:"accountName"`
 	InstallationName string `json:"installationName"`
 	ModelID          string `json:"modelId"`
+	Local            bool   `json:"local,omitempty"` // House without Viessmann devices
 }
 
 // heatingDevices lists all heating devices of the active accounts
@@ -173,5 +174,5 @@ func heatingDevices() []scriptDeviceOption {
 
 // scriptsDevicesHandler handles GET /api/scripts/devices
 func scriptsDevicesHandler(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, map[string]any{"success": true, "devices": heatingDevices()})
+	writeJSON(w, map[string]any{"success": true, "devices": append(heatingDevices(), localHouseScriptTargets()...)})
 }
