@@ -40,18 +40,18 @@ function plantVariant() {
 
 // Diagram type from the data. The model name says it where known: Vitocal xxx-A (monoblock) and -S
 // (split) take outdoor air, -G brine and -W ground water. Otherwise a heat pump with fans is fed by
-// outdoor air, one without fans but with a brine return sensor by brine (split units may report no
-// fans, #322); hybrid if a gas boiler belongs to it (isGasHybrid).
-// The former device setting "Sole statt Außenluft" (useOtherRefrigerantPic) still counts.
+// outdoor air, one without fans but with a brine return sensor by brine; hybrid if a gas boiler
+// belongs to it (isGasHybrid). The former ViEventLog setting "alternatives Bild" (useOtherRefrigerantPic)
+// still means brine, but only if the model name does not say otherwise: split units had it set (#322).
 function detectPlantSchema(kf, settings = {}) {
     const kind = plantDeviceKind(kf);
     if (kind === 'boiler') return 'gas';
     if (kind !== 'heatpump') return null;
     const hybrid = typeof isGasHybrid === 'function' && isGasHybrid(kf);
     const model = /^Vitocal\s*\d{3}[-_\s]?([ASGW])/i.exec(plantVariant() || '');
-    const brine = settings.useOtherRefrigerantPic === true || (model
+    const brine = model
         ? /[GW]/i.test(model[1])
-        : !kf.fan0 && !kf.fan1 && kf.primaryReturnTemp != null);
+        : settings.useOtherRefrigerantPic === true || (!kf.fan0 && !kf.fan1 && kf.primaryReturnTemp != null);
     return (hybrid ? 'hybrid-' : '') + (brine ? 'brine' : 'air');
 }
 
@@ -375,7 +375,10 @@ function renderRefrigerantCircuitVisual(kf, schema) {
     // way to the compressor. The economizer temperature of the API is the liquid at the exchanger.
     // Only by the model name: the 250-SH (R32 split) may report the same product family but has another circuit (#322)
     const innerExchanger = /^Vitocal25\dA/i.test(plantVariant() || '');
-    const hasEconomizer = !innerExchanger && (v.economizer !== null || v.valve2 !== null);
+    // Economizer with injection: if its sensor reports a value, or valve 2 is reported and the economizer
+    // sensor is not marked as missing (the 250-SH reports valve 2 but "notConnected" for it, #322)
+    const economizerMissing = raw('heating.economizers.0.sensors.temperature.liquid', 'status') === 'notConnected';
+    const hasEconomizer = !innerExchanger && (v.economizer !== null || (v.valve2 !== null && !economizerMissing));
     const liquidLine = innerExchanger ? `
         ${pipe('M288,100 H240', ref('cold', 'warm'), running, defrost)}
         ${pipe('M430,100 H312', ref('warm', 'cold'), running, defrost)}
