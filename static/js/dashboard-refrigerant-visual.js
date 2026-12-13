@@ -31,15 +31,27 @@ function plantDeviceKind(kf) {
     return null;
 }
 
-// Diagram type from the data: a heat pump with fans is fed by outdoor air, one without fans but
-// with a brine return sensor by brine; hybrid if a gas boiler belongs to it (isGasHybrid).
+// Model of a heat pump as the device reports it (heating.device.variant, e.g. "Vitocal250AH"), or null
+function plantVariant() {
+    if (typeof rawFeatureProperty !== 'function') return null;
+    const variant = rawFeatureProperty('heating.device.variant', 'value') ?? rawFeatureProperty('device.variant', 'value');
+    return typeof variant === 'string' ? variant : null;
+}
+
+// Diagram type from the data. The model name says it where known: Vitocal xxx-A (monoblock) and -S
+// (split) take outdoor air, -G brine and -W ground water. Otherwise a heat pump with fans is fed by
+// outdoor air, one without fans but with a brine return sensor by brine (split units may report no
+// fans, #322); hybrid if a gas boiler belongs to it (isGasHybrid).
 // The former device setting "Sole statt Außenluft" (useOtherRefrigerantPic) still counts.
 function detectPlantSchema(kf, settings = {}) {
     const kind = plantDeviceKind(kf);
     if (kind === 'boiler') return 'gas';
     if (kind !== 'heatpump') return null;
     const hybrid = typeof isGasHybrid === 'function' && isGasHybrid(kf);
-    const brine = settings.useOtherRefrigerantPic === true || (!kf.fan0 && !kf.fan1 && kf.primaryReturnTemp != null);
+    const model = /^Vitocal\s*\d{3}[-_\s]?([ASGW])/i.exec(plantVariant() || '');
+    const brine = settings.useOtherRefrigerantPic === true || (model
+        ? /[GW]/i.test(model[1])
+        : !kf.fan0 && !kf.fan1 && kf.primaryReturnTemp != null);
     return (hybrid ? 'hybrid-' : '') + (brine ? 'brine' : 'air');
 }
 
@@ -361,11 +373,8 @@ function renderRefrigerantCircuitVisual(kf, schema) {
     // The liquid goes from the condenser over valve 1 through the exchanger and over valve 2, which expands
     // it, to the evaporator; the suction gas from the four-way valve takes up heat in the exchanger on its
     // way to the compressor. The economizer temperature of the API is the liquid at the exchanger.
-    const variant = raw('heating.device.variant', 'value') ?? raw('device.variant', 'value');
-    const family = raw('device.productIdentification', 'product');
-    const innerExchanger = typeof variant === 'string'
-        ? /^Vitocal25\dA/i.test(variant)
-        : /^VC25\d$/.test((family && family.productFamily) || '');
+    // Only by the model name: the 250-SH (R32 split) may report the same product family but has another circuit (#322)
+    const innerExchanger = /^Vitocal25\dA/i.test(plantVariant() || '');
     const hasEconomizer = !innerExchanger && (v.economizer !== null || v.valve2 !== null);
     const liquidLine = innerExchanger ? `
         ${pipe('M288,100 H240', ref('cold', 'warm'), running, defrost)}

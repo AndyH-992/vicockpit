@@ -157,8 +157,9 @@ func main() {
 
 	// Device settings endpoints
 	http.HandleFunc("/api/device-settings/get", deviceSettingsGetHandler)
-	http.HandleFunc("/api/device-settings/set", requireHeatingCommandTarget(deviceSettingsSetHandler))
-	http.HandleFunc("/api/device-settings/delete", requireHeatingCommandTarget(deviceSettingsDeleteHandler))
+	// Device settings are stored by ViCockpit only, no command to the device: no heating-device check (#322)
+	http.HandleFunc("/api/device-settings/set", deviceSettingsSetHandler)
+	http.HandleFunc("/api/device-settings/delete", deviceSettingsDeleteHandler)
 
 	// Hybrid Pro Control endpoints
 	http.HandleFunc("/api/hybrid-pro-control/get", hybridProControlGetHandler)
