@@ -370,12 +370,13 @@
         return h('span', { class: 'rm-setpoint' }, number(value, 1), h('span', { class: 'rm-stepper__unit', text: '°C' }));
     }
 
-    // Which level of the schedule the current target is, if only one has its temperature (#320)
+    // Which level of the schedule the current target is: the API does not say, so the levels with its
+    // temperature, "Normal/Komfort" if both have it (#320)
     function setpointLevel(room) {
         if (!isNum(room.heatingSetpoint)) return null;
-        const matching = [['Komfort', room.comfortSetpoint], ['Normal', room.normalSetpoint], ['Reduziert', room.reducedSetpoint]]
+        const matching = [['Normal', room.normalSetpoint], ['Komfort', room.comfortSetpoint], ['Reduziert', room.reducedSetpoint]]
             .filter(([, value]) => isNum(value) && Math.abs(value - room.heatingSetpoint) < 0.05);
-        return matching.length === 1 ? matching[0][0] : null;
+        return matching.length ? matching.map(([name]) => name).join('/') : null;
     }
 
     function controlRow(label, control, iconName) {
@@ -600,7 +601,7 @@
                 done: (value) => 'Stufe Normal auf ' + number(value, 1) + ' °C gesetzt',
                 failed: 'Fehler beim Setzen der Raumtemperatur: ',
                 changed: (value) => {
-                    if (level !== 'Normal') return;
+                    if (level !== 'Normal') return;   // With "Normal/Komfort" the reload shows what changed
                     scale.setTarget(value);
                     target.firstChild.textContent = number(value, 1);
                 },
