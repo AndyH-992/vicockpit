@@ -26,7 +26,10 @@ type Room struct {
 	CO2               *float64               `json:"co2,omitempty"`
 	CondensationRisk  bool                   `json:"condensationRisk"`
 	WindowOpen        bool                   `json:"windowOpen"`
-	HeatingSetpoint   *float64               `json:"heatingSetpoint,omitempty"`
+	HeatingSetpoint   *float64               `json:"heatingSetpoint,omitempty"` // Current target (temperature.levels.heating, #320)
+	NormalSetpoint    *float64               `json:"normalSetpoint,omitempty"`  // Levels of the schedule (temperature.levels.*.perceived),
+	ComfortSetpoint   *float64               `json:"comfortSetpoint,omitempty"` // the room control sets normal
+	ReducedSetpoint   *float64               `json:"reducedSetpoint,omitempty"`
 	CoolingSetpoint   *float64               `json:"coolingSetpoint,omitempty"`
 	ChildLock         string                 `json:"childLock,omitempty"`      // "active" or "inactive"
 	OperatingState    string                 `json:"operatingState,omitempty"` // "energySaving" or "heating"
@@ -194,11 +197,18 @@ func extractRoomData(installationID, accountID, gatewaySerial string, features [
 				}
 			}
 
-		case "temperature.levels.normal.perceived":
-			// Normal heating setpoint (used by ViGuide)
+		case "temperature.levels.normal.perceived", "temperature.levels.comfort.perceived", "temperature.levels.reduced.perceived":
+			// Levels of the schedule. Not the current target: that is levels.heating, it follows the schedule (#320)
 			if val, ok := f.Properties["temperature"].(map[string]interface{}); ok {
-				if heatVal, ok := val["value"].(float64); ok {
-					room.HeatingSetpoint = &heatVal
+				if levelVal, ok := val["value"].(float64); ok {
+					switch parts[4] {
+					case "normal":
+						room.NormalSetpoint = &levelVal
+					case "comfort":
+						room.ComfortSetpoint = &levelVal
+					default:
+						room.ReducedSetpoint = &levelVal
+					}
 				}
 			}
 
@@ -232,6 +242,10 @@ func extractRoomData(installationID, accountID, gatewaySerial string, features [
 	var rooms []Room
 	for roomID := 0; roomID < 20; roomID++ {
 		if room, exists := roomsMap[roomID]; exists {
+			// Without levels.heating the normal level is the best guess for the target
+			if room.HeatingSetpoint == nil {
+				room.HeatingSetpoint = room.NormalSetpoint
+			}
 			// Only include rooms that have at least one meaningful data point
 			if room.Temperature != nil || room.Humidity != nil || room.CO2 != nil ||
 				room.HeatingSetpoint != nil || room.CoolingSetpoint != nil {

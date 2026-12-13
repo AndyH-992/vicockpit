@@ -365,6 +365,19 @@
         };
     }
 
+    // A setpoint shown without a stepper
+    function levelValue(value) {
+        return h('span', { class: 'rm-setpoint' }, number(value, 1), h('span', { class: 'rm-stepper__unit', text: '°C' }));
+    }
+
+    // Which level of the schedule the current target is, if only one has its temperature (#320)
+    function setpointLevel(room) {
+        if (!isNum(room.heatingSetpoint)) return null;
+        const matching = [['Komfort', room.comfortSetpoint], ['Normal', room.normalSetpoint], ['Reduziert', room.reducedSetpoint]]
+            .filter(([, value]) => isNum(value) && Math.abs(value - room.heatingSetpoint) < 0.05);
+        return matching.length === 1 ? matching[0][0] : null;
+    }
+
     function controlRow(label, control, iconName) {
         return h('div', { class: 'rm-control' },
             h('span', { class: 'vc-label rm-control__label' }, iconName ? icon(iconName) : null, label),
@@ -564,7 +577,11 @@
         if (room.childLock === 'active') flags.push(chip('Kindersicherung', null, 'lock'));
         if (!hasTemp) flags.push(chip('Kein Sensor', null, null, 'Für diesen Raum meldet kein Sensor eine Temperatur'));
 
+        // The setpoint is the current target of the schedule; the stepper sets the level "Normal" (#320)
+        const level = setpointLevel(room);
         const values = [readout('Ist', hasTemp ? number(room.temperature, 1) : null, '°C', 'xl')];
+        const target = hasHeating ? readout(level ? 'Soll · ' + level : 'Soll', number(room.heatingSetpoint, 1), '°C', 'sm') : null;
+        if (target) values.push(target);
         if (hasHumidity) {
             values.push(readout('Luftfeuchte', number(room.humidity, 0), '%', 'sm', room.condensationRisk ? 'rm-alarm' : ''));
         }
@@ -573,21 +590,24 @@
         const scale = hasTemp || hasHeating ? tape(hasTemp ? room.temperature : null, hasHeating ? room.heatingSetpoint : null) : null;
 
         const controls = [];
-        if (hasHeating) {
-            controls.push(controlRow('Soll Heizen', stepper({
-                label: 'Solltemperatur Heizen',
-                value: room.heatingSetpoint,
+        if (isNum(room.normalSetpoint)) {
+            controls.push(controlRow('Stufe Normal', stepper({
+                label: 'Temperatur der Stufe Normal',
+                value: room.normalSetpoint,
                 range: ROOM_RANGE,
                 send: (value) => setRoomTemperature(room.accountId, room.installationId, room.gatewaySerial, room.roomId, value),
-                done: (value) => 'Raumtemperatur auf ' + number(value, 1) + ' °C gesetzt',
+                done: (value) => 'Stufe Normal auf ' + number(value, 1) + ' °C gesetzt',
                 failed: 'Fehler beim Setzen der Raumtemperatur: ',
-                changed: (value) => scale.setTarget(value),
+                changed: (value) => {
+                    if (level !== 'Normal') return;
+                    scale.setTarget(value);
+                    target.querySelector('.vc-readout__value').firstChild.textContent = number(value, 1);
+                },
             })));
         }
-        if (hasCooling) {
-            controls.push(controlRow('Soll Kühlen',
-                h('span', { class: 'rm-setpoint' }, number(room.coolingSetpoint, 1), h('span', { class: 'rm-stepper__unit', text: '°C' }))));
-        }
+        if (isNum(room.comfortSetpoint)) controls.push(controlRow('Stufe Komfort', levelValue(room.comfortSetpoint)));
+        if (isNum(room.reducedSetpoint)) controls.push(controlRow('Stufe Reduziert', levelValue(room.reducedSetpoint)));
+        if (hasCooling) controls.push(controlRow('Soll Kühlen', levelValue(room.coolingSetpoint)));
 
         return card('room', { 'data-room-id': room.roomId }, {
             state: room.condensationRisk ? 'alarm' : room.windowOpen ? 'warn' : null,
