@@ -38,6 +38,8 @@ type Room struct {
 	Circuit   string    `json:"circuit,omitempty"`  // Heating circuit, e.g. "FBH"
 	Valves    []float64 `json:"valves,omitempty"`   // Valve openings in %
 	DewPoint  *float64  `json:"dewPoint,omitempty"` // °C, from temperature and humidity
+	// Switching difference of the thermostat in K; below the setpoint by more counts as "unter Soll"
+	Hysteresis *float64 `json:"hysteresis,omitempty"`
 }
 
 // RoomsResponse is the response for rooms listing

@@ -85,6 +85,7 @@
 }
 
 .rm-values .rm-alarm { color: var(--color-error-text); }
+.rm-values .rm-below { color: var(--color-warn-text); }
 
 .rm-tape .vc-tape { margin-top: 0; }
 

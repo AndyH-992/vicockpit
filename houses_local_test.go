@@ -189,7 +189,7 @@ func TestLocalHouseHomeAssistantExample(t *testing.T) {
 			bad = &room
 		}
 	}
-	if bad == nil || bad.Circuit != "FBH" || len(bad.Valves) != 1 || bad.Valves[0] != 35 || bad.DewPoint == nil || *bad.DewPoint != 13.7 ||
+	if bad == nil || bad.Circuit != "FBH" || bad.Hysteresis == nil || *bad.Hysteresis != 0.4 || len(bad.Valves) != 1 || bad.Valves[0] != 35 || bad.DewPoint == nil || *bad.DewPoint != 13.7 ||
 		*bad.HeatingSetpoint != 22 {
 		t.Fatalf("Bad = %+v", bad)
 	}
@@ -223,7 +223,7 @@ func TestExternalRoomColumnsMigration(t *testing.T) {
 	externalRoomColumnsDB = nil
 	externalRoomColumnsMu.Unlock()
 	rooms := externalRooms("haus-0000abcd")
-	if !columnExists("external_rooms", "circuit") || !columnExists("external_rooms", "valves") {
+	if !columnExists("external_rooms", "circuit") || !columnExists("external_rooms", "valves") || !columnExists("external_rooms", "hysteresis") {
 		t.Fatal("columns not added")
 	}
 	if len(rooms) != 1 || rooms[0].RoomName != "Alt" || rooms[0].Circuit != "" || rooms[0].Valves != nil {
@@ -248,9 +248,12 @@ func TestExternalRoomOptions(t *testing.T) {
 		{args: []any{"R", 20.0, nil, nil, nil, map[string]any{"valves": []any{120}}}, err: "0 bis 100"},
 		{args: []any{"R", 20.0, nil, nil, nil, map[string]any{"valves": []any{true, false}}}, circuit: nil, valves: "[1,0]"},
 		{args: []any{"R", 20.0, nil, nil, nil, map[string]any{"circuit": strings.Repeat("x", 21)}}, err: "zu lang"},
+		{args: []any{"R", 20.0, nil, nil, nil, map[string]any{"hysteresis": 4}}, err: "Schaltdifferenz"},
+		{args: []any{"R", 20.0, nil, nil, nil, map[string]any{"hysteresis": "x"}}, err: "Schaltdifferenz"},
 	}
 	for _, c := range cases {
-		circuit, valves, err := externalRoomOptions(c.args)
+		opts, err := parseExternalRoomOptions(c.args)
+		circuit, valves := opts.Circuit, opts.Valves
 		if c.err != "" || err != nil {
 			if err == nil || !strings.Contains(err.Error(), c.err) {
 				t.Errorf("%v: err = %v, want %q", c.args, err, c.err)
@@ -260,6 +263,9 @@ func TestExternalRoomOptions(t *testing.T) {
 		if circuit != c.circuit || valves != c.valves {
 			t.Errorf("%v: got %v %v, want %v %v", c.args, circuit, valves, c.circuit, c.valves)
 		}
+	}
+	if opts, err := parseExternalRoomOptions([]any{"R", 20.0, nil, nil, nil, map[string]any{"hysteresis": "0,4"}}); err != nil || opts.Hysteresis != 0.4 {
+		t.Errorf("hysteresis = %v, %v", opts.Hysteresis, err)
 	}
 	if dp := dewPoint(20, 50); dp != 9.3 {
 		t.Errorf("dewPoint(20, 50) = %v", dp)

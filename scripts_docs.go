@@ -156,8 +156,10 @@ und lassen sich in ViCockpit nicht verstellen. Werte dürfen ` + "`nil`" + ` ode
 Nach 30 Minuten ohne Aktualisierung gilt ein Raum als veraltet, nach 7 Tagen verschwindet er.
 
 Die Karte zeigt aus Ist und Soll die Abweichung und aus Ist und Feuchte den Taupunkt. Ein optionaler sechster Parameter
-` + "`{\"circuit\": \"FBH\", \"valves\": [35, 40]}`" + ` gibt den Heizkreis (kurzer Text, erscheint als Kennzeichen am Raum) und die
-Ventilöffnungen in % an, bis 24 je Raum, z.B. die Kanäle eines Fußbodenheizungs-Aktors. Ist die Datenaufzeichnung
+` + "`{\"circuit\": \"FBH\", \"valves\": [35, 40], \"hysteresis\": 0.4}`" + ` gibt den Heizkreis (kurzer Text, erscheint als Kennzeichen
+am Raum), die Ventilöffnungen in % (bis 24 je Raum, z.B. die Kanäle eines Fußbodenheizungs-Aktors) und die Schaltdifferenz
+des Thermostats in K an. Liegt ein Raum um mehr als diese Schaltdifferenz (ohne Angabe 0,3 K) unter dem Soll, erscheint die
+Abweichung in Bernstein und der Raum zählt als „unter Soll“. Ist die Datenaufzeichnung
 eingeschaltet, speichert ViCockpit die Temperatur je Aufzeichnungstakt als „Raum: Name“: als 24-Stunden-Kurve auf der
 Raumkarte, im Verlauf der Heizungsseite unter „Räume extern“ und für Skripte mit ` + "`history(\"ext:Raum: Bad\", 60, \"avg\")`" + `.
 
@@ -186,7 +188,7 @@ Fußbodenheizungs-Aktors. ` + "`fromPairs`" + ` macht aus der Liste ein Nachschl
 let ha = {"Authorization": "Bearer TOKEN"};
 let state = fromPairs(map(httpGet("http://homeassistant:8123/api/states", "", ha) ?? [], [.entity_id, .state]));
 setExternalRoom("Bad", state["sensor.bad_temperatur"], state["sensor.bad_feuchte"], state["sensor.bad_soll"], nil,
-  {"circuit": "FBH", "valves": [state["sensor.fal_kanal_3"], state["sensor.fal_kanal_4"]]})
+  {"circuit": "FBH", "valves": [state["sensor.fal_kanal_3"], state["sensor.fal_kanal_4"]], "hysteresis": 0.4})
 ` + "```" + `
 
 ## Beispiele

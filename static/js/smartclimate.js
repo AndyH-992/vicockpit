@@ -504,7 +504,10 @@
         }) : null;
         if (curve) actual.append(curve);
         const values = [actual];
-        if (hasTemp && hasSetpoint) values.push(readout('Abweichung', signed(room.temperature - room.heatingSetpoint, 1), 'K', 'sm'));
+        // Colder than the setpoint beyond the thermostats' usual swing: amber, like "unter Soll" on the lamp (#313)
+        if (hasTemp && hasSetpoint) {
+            values.push(readout('Abweichung', signed(room.temperature - room.heatingSetpoint, 1), 'K', 'sm', belowSetpoint(room) ? 'rm-below' : ''));
+        }
         if (isNum(room.humidity)) values.push(readout('Luftfeuchte', number(room.humidity, 0), '%', 'sm'));
         if (isNum(room.dewPoint)) values.push(readout('Taupunkt', number(room.dewPoint, 1), '°C', 'sm'));
         const valves = (room.valves || []).filter(isNum).map((valve, i, all) => h('div', { class: 'rm-valve' },
@@ -835,10 +838,15 @@
                     item('rm-radiator', 'Thermostate und Sensoren', 'Ventilstellung, Kindersicherung, Batterie und Funksignal'))));
     }
 
-    // Room colder than its heating setpoint by more than the thermostats' usual swing
+    // Room colder than its heating setpoint by more than the thermostat's switching difference: 0.3 K
+    // by default, a room of another system may bring its own (setExternalRoom, "hysteresis", #313).
+    // Compares the deviation as the card shows it, rounded to 0.1 K, so number and colour agree.
+    const DEFAULT_HYSTERESIS = 0.3;
     function belowSetpoint(room) {
-        return isNum(room.temperature) && room.temperatureStatus === 'connected' && isNum(room.heatingSetpoint)
-            && room.temperature < room.heatingSetpoint - 0.3;
+        if (!(isNum(room.temperature) && room.temperatureStatus === 'connected' && isNum(room.heatingSetpoint))) return false;
+        const swing = isNum(room.hysteresis) ? room.hysteresis : DEFAULT_HYSTERESIS;
+        // Same rounding as signed() on the card: temperature − setpoint
+        return Math.round((room.temperature - room.heatingSetpoint) * 10) / 10 < -swing - 1e-9;
     }
 
     // Tooltip of the rooms lamp: each room with actual and set temperature and the demand it reports
