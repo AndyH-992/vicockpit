@@ -74,6 +74,19 @@ jobs:
         run: |
           cp artifacts/*.deb gh-pages/pool/main/v/vicockpit/
 
+      # Keep the three newest versions per package: GitHub Pages refuses to build the site from about
+      # 485 MB on, and every release adds about 18 MB. Older packages stay in the GitHub releases.
+      # Same step as in apt-repo.yml, which a release made by this workflow does not start.
+      - name: Prune old package versions
+        run: |
+          cd gh-pages/pool/main/v
+          for pkg in $(ls */*.deb | cut -d/ -f2 | cut -d_ -f1 | sort -u); do
+            ls */"${pkg}"_*.deb | sed -E "s|.*/${pkg}_||; s/_(amd64|arm64|all)\.deb$//" | sort -uV | head -n -3 | while read -r old; do
+              echo "pruning ${pkg} version ${old}"
+              rm -f */"${pkg}_${old}"_*.deb
+            done
+          done
+
       - name: Generate Packages files
         run: |
           cd gh-pages
