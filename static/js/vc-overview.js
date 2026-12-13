@@ -10,6 +10,7 @@
     const EVENT_DAYS = 1;
     const MAX_ROWS = 6;
     const MAX_MEASUREMENTS = 12;   // Readouts in the card of values recorded by scripts
+    const SIDE_MEASUREMENTS = 3;   // More than this go into the wide column under the heating (#315)
 
     const AREAS = {
         heating: { title: 'Heizung', icon: 'heating', href: '/dashboard' },
@@ -730,8 +731,10 @@
             const areaCard = (kind, column) => add(card(kind, AREAS[kind].title, AREAS[kind].icon, { href: link(kind) }), column);
 
             const heating = areaOf('heating');
+            let heatingEl = null;
             if (heating) {
                 const heatingCard = areaCard('heating', main);
+                heatingEl = heatingCard.el;
                 const dhwCard = add(card('dhw', 'Warmwasser', 'water', { href: link('heating') + '#warmwasser' }), side);
                 task(heatingCard, async () => {
                     // The history comes from the local database and is there long before the features
@@ -770,16 +773,32 @@
                 });
             }
 
-            // Recorded by scripts; the card only stays when there are values of the last 24 hours
-            const measureCard = add(card('measurements', 'Messwerte', 'chart'), house.local ? main : side);
+            // Recorded by scripts; the card only appears when there are values of the last 24 hours. In a house
+            // with Viessmann devices it waits for them: up to SIDE_MEASUREMENTS stay in the side column, more get
+            // the wide column under the heating, so the heating stays on top and nothing jumps while loading.
+            const measureCard = card('measurements', 'Messwerte', 'chart');
+            const sideSpot = document.createComment('Messwerte');
+            measureCard.el.dataset.place = house.local ? 'top' : 'side';
+            if (house.local) add(measureCard, main);
+            else {
+                measureCard.el.style.setProperty('--i', position++);
+                side.append(sideSpot);
+            }
             task(measureCard, async () => {
                 const data = await fetchJSON('/api/external-values/data?installationId=' + encodeURIComponent(house.installationId) + '&hours=24');
                 if (current !== run) return;
                 // Room temperatures ("Raum: …", from setExternalRoom) are on the rooms card already
                 const series = ((data && data.series) || []).filter((s) => s.points.length && !s.name.startsWith('Raum: '));
+                if (!house.local && series.length) {
+                    if (series.length <= SIDE_MEASUREMENTS) sideSpot.replaceWith(measureCard.el);
+                    else {
+                        measureCard.el.dataset.place = 'wide';
+                        if (heatingEl) heatingEl.after(measureCard.el);
+                        else main.prepend(measureCard.el);
+                    }
+                }
                 if (series.length) renderMeasurements(measureCard, series);
                 else if (house.local) measureCard.note('Noch keine Messwerte. Ein Skript zeichnet sie mit record(name, wert, einheit) auf.');
-                else measureCard.el.remove();
             });
 
             // A house without Viessmann devices has neither Viessmann messages nor gateways

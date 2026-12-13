@@ -1735,6 +1735,11 @@ a.vc-row > .vc-icon { width: 16px; height: 16px; color: var(--color-text-faint);
 .ov-grid [data-area="energy"] { order: 5; }
 .ov-grid [data-area="events"] { order: 6; }
 .ov-grid [data-area="devices"] { order: 7; }
+/* Values of scripts: on top in a house without Viessmann, else after energy, or right after the heating
+   when there are many (vc-overview.js, #315) */
+.ov-grid [data-area="measurements"] { order: 5; }
+.ov-grid [data-area="measurements"][data-place="top"] { order: 0; }
+.ov-grid [data-area="measurements"][data-place="wide"] { order: 1; }
 
 .ov-empty {
     display: flex;
