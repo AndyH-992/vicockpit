@@ -580,8 +580,6 @@
         // The setpoint is the current target of the schedule; the stepper sets the level "Normal" (#320)
         const level = setpointLevel(room);
         const values = [readout('Ist', hasTemp ? number(room.temperature, 1) : null, '°C', 'xl')];
-        const target = hasHeating ? readout(level ? 'Soll · ' + level : 'Soll', number(room.heatingSetpoint, 1), '°C', 'sm') : null;
-        if (target) values.push(target);
         if (hasHumidity) {
             values.push(readout('Luftfeuchte', number(room.humidity, 0), '%', 'sm', room.condensationRisk ? 'rm-alarm' : ''));
         }
@@ -589,7 +587,10 @@
 
         const scale = hasTemp || hasHeating ? tape(hasTemp ? room.temperature : null, hasHeating ? room.heatingSetpoint : null) : null;
 
+        // Below the values, so that they keep one row in a narrow card
         const controls = [];
+        const target = hasHeating ? levelValue(room.heatingSetpoint) : null;
+        if (target) controls.push(controlRow(level ? 'Soll jetzt · ' + level : 'Soll jetzt', target));
         if (isNum(room.normalSetpoint)) {
             controls.push(controlRow('Stufe Normal', stepper({
                 label: 'Temperatur der Stufe Normal',
@@ -601,7 +602,7 @@
                 changed: (value) => {
                     if (level !== 'Normal') return;
                     scale.setTarget(value);
-                    target.querySelector('.vc-readout__value').firstChild.textContent = number(value, 1);
+                    target.firstChild.textContent = number(value, 1);
                 },
             })));
         }
