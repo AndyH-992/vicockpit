@@ -567,14 +567,35 @@
     }
 
     // Values scripts record with record() for this house, e.g. PV power or a power meter
+    // Energy since midnight of a power series (W or kW) in kWh, or null. Same rule as history(…, "kwh") in
+    // scripts_record.go: each value holds until the next one, at most 15 minutes, the last one until now.
+    const ENERGY_MAX_STEP = 15 * 60 * 1000;
+    function energyToday(points, unit) {
+        const factor = { w: 1 / 1000, kw: 1 }[String(unit || '').trim().toLowerCase()];
+        if (!factor) return null;
+        const midnight = new Date().setHours(0, 0, 0, 0);
+        const now = Date.now();
+        const today = points.filter((p) => p[0] >= midnight && p[0] <= now);
+        if (!today.length) return null;
+        let kwh = 0;
+        today.forEach((p, i) => {
+            const end = i + 1 < today.length ? today[i + 1][0] : now;
+            const step = Math.min(end - p[0], ENERGY_MAX_STEP);
+            if (step > 0) kwh += p[1] * factor * step / 3600000;
+        });
+        return kwh;
+    }
+
     function renderMeasurements(measureCard, series) {
         measureCard.fill(h('div', { class: 'vc-readouts' }, series.slice(0, MAX_MEASUREMENTS).map((s) => {
             const last = s.points[s.points.length - 1];
             const digits = Math.abs(last[1]) >= 100 ? 0 : 1;
+            const energy = energyToday(s.points, s.unit);
             const el = h('div', { class: 'vc-readout' },
                 h('div', { class: 'vc-label', text: s.name }),
                 h('div', { class: 'vc-readout__value' }, number(last[1], digits),
                     s.unit ? h('span', { class: 'vc-readout__unit', text: s.unit }) : null),
+                energy !== null ? h('div', { class: 'vc-readout__sub', text: 'heute ' + number(energy, Math.abs(energy) >= 100 ? 0 : 1) + ' kWh' }) : null,
                 h('div', { class: 'vc-readout__sub', text: 'Stand ' + time(last[0]) }));
             const curve = window.ViCockpit.spark({
                 points: s.points.map((p) => ({ t: p[0], v: p[1] })), value: last[1], unit: s.unit, label: s.name, digits,

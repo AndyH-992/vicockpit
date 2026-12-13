@@ -118,10 +118,73 @@ func medianOf(values []float64) any {
 }
 
 // scriptExternalHistory is history("ext:name", minutes, agg)
-func scriptExternalHistory(ctx context.Context, db *sql.DB, houseID, name, agg, since string) (any, error) {
+// externalEnergyMaxStep: a value counts until the next one, but at most this long, so a meter that
+// didn't answer for an hour doesn't add an hour of its last power
+const externalEnergyMaxStep = 15 * time.Minute
+
+// externalEnergy integrates a power series (W or kW) to kWh between since and now. Each value holds until
+// the next one (scripts may record only on changes), at most externalEnergyMaxStep; the last one until now.
+// The same rule is in energyToday() of vc-overview.js.
+func externalEnergy(ctx context.Context, db *sql.DB, houseID, name string, since, now time.Time) (any, error) {
+	rows, err := db.QueryContext(ctx, `SELECT timestamp, value, unit FROM external_values
+		WHERE house_id = ? AND name = ? AND timestamp >= ? AND timestamp <= ? ORDER BY timestamp`,
+		houseID, name, since.UTC().Format(time.RFC3339), now.UTC().Format(time.RFC3339))
+	if err != nil {
+		return nil, nil // No table yet
+	}
+	defer rows.Close()
+	type point struct {
+		at time.Time
+		kw float64
+	}
+	var points []point
+	for rows.Next() {
+		var ts string
+		var value float64
+		var unit sql.NullString
+		if rows.Scan(&ts, &value, &unit) != nil {
+			continue
+		}
+		at, err := time.Parse(time.RFC3339, ts)
+		if err != nil {
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(unit.String)) {
+		case "w":
+			value /= 1000
+		case "kw":
+		default:
+			return nil, fmt.Errorf("kwh braucht Werte in W oder kW, %s hat die Einheit %q", name, unit.String)
+		}
+		points = append(points, point{at, value})
+	}
+	if len(points) == 0 {
+		return nil, nil
+	}
+	var kwh float64
+	for i, p := range points {
+		end := now
+		if i+1 < len(points) {
+			end = points[i+1].at
+		}
+		step := min(end.Sub(p.at), externalEnergyMaxStep)
+		if step > 0 {
+			kwh += p.kw * step.Hours()
+		}
+	}
+	return math.Round(kwh*1000) / 1000, nil
+}
+
+func scriptExternalHistory(ctx context.Context, db *sql.DB, houseID, name, agg, since string, now time.Time) (any, error) {
 	where := "FROM external_values WHERE house_id = ? AND name = ? AND timestamp >= ?"
 	var query string
 	switch agg {
+	case "kwh":
+		start, err := time.Parse(time.RFC3339, since)
+		if err != nil {
+			return nil, err
+		}
+		return externalEnergy(ctx, db, houseID, name, start, now)
 	case "avg", "min", "max", "sum", "count":
 		query = fmt.Sprintf("SELECT %s(value) %s", strings.ToUpper(agg), where)
 	case "last":
@@ -141,7 +204,7 @@ func scriptExternalHistory(ctx context.Context, db *sql.DB, houseID, name, agg, 
 		}
 		return medianOf(values), nil
 	default:
-		return nil, fmt.Errorf("agg muss avg, min, max, sum, count, last oder median sein")
+		return nil, fmt.Errorf("agg muss avg, min, max, sum, count, last, median oder kwh sein")
 	}
 	var v any
 	if err := db.QueryRowContext(ctx, query, houseID, name, since).Scan(&v); err != nil {

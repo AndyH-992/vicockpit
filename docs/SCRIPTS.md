@@ -62,7 +62,7 @@ stehen ebenfalls zur Verfügung (siehe expr-Dokumentation). Schleifen gibt es ni
 | `dhwMode()` | Warmwasser-Betriebsart, z.B. "efficient", "off". |  |
 | `feature(name)` | Wert (properties.value) eines beliebigen Viessmann-Features oder nil. Feature-Namen siehe Dashboard / /api/features. | `feature("heating.circuits.0.heating.curve") ?? 0` |
 | `featureProp(name, property)` | Beliebige Eigenschaft eines Features, z.B. slope der Heizkurve oder active des Verdichters. | `featureProp("heating.circuits.0.heating.curve", "slope")` |
-| `history(column, minutes, agg)` | Aggregat einer Spalte der Temperatur-Historie dieses Geräts über die letzten Minuten. agg: "avg", "min", "max", "sum", "count", "last", "median" (mittlerer Wert, unempfindlich gegen einzelne Ausreißer). Spalten wie outside_temp, dhw_temp, supply_temp, compressor_power (W), thermal_power (kW), compressor_active, volumetric_flow (l/h), internal_pump_target/internal_pump_current (Pumpenleistung Soll/Ist in %), four_way_valve (Stellung des 4/3-Wege-Ventils als Text, z.B. "climateCircuitOne" Heizen, "domesticHotWater" Warmwasser). Mit record aufgezeichnete Werte als "ext:name". Benötigt aktiviertes Temperatur-Logging. | `history("outside_temp", 120, "avg") > 18` |
+| `history(column, minutes, agg)` | Aggregat einer Spalte der Temperatur-Historie dieses Geräts über die letzten Minuten. agg: "avg", "min", "max", "sum", "count", "last", "median" (mittlerer Wert, unempfindlich gegen einzelne Ausreißer), "kwh" (nur für ext:-Werte in W oder kW: Energie im Zeitraum; jeder Wert gilt bis zum nächsten, höchstens 15 Minuten, der letzte bis jetzt). Spalten wie outside_temp, dhw_temp, supply_temp, compressor_power (W), thermal_power (kW), compressor_active, volumetric_flow (l/h), internal_pump_target/internal_pump_current (Pumpenleistung Soll/Ist in %), four_way_valve (Stellung des 4/3-Wege-Ventils als Text, z.B. "climateCircuitOne" Heizen, "domesticHotWater" Warmwasser). Mit record aufgezeichnete Werte als "ext:name". Benötigt aktiviertes Temperatur-Logging. | `history("outside_temp", 120, "avg") > 18` |
 
 ## Wetter
 
@@ -175,6 +175,11 @@ Umgebungsvariable `SCRIPT_FILES_DIR` festgelegt, Standard ist der Unterordner `s
 der Wärmepumpe von einem Stromzähler, die PV-Leistung oder eine Raumtemperatur aus Home Assistant. Die Werte erscheinen im Verlauf
 der Heizungsseite in der Gruppe „Extern“, Werte mit der Einheit `"°C"` auf der Temperaturachse, alle anderen rechts.
 Im Skript liest `history("ext:name", minuten, agg)` sie wieder, mit denselben Auswertungen wie für die übrigen Spalten.
+Für Leistungen in W oder kW gibt `history("ext:PV", 1440, "kwh")` die Energie im Zeitraum: Jeder Wert gilt bis zum
+nächsten, höchstens 15 Minuten (ein Ausfall zählt nicht als Leistung), der letzte bis jetzt. Es reicht also, nur bei Änderungen
+und sonst alle 5 bis 10 Minuten aufzuzeichnen. Die Übersicht zeigt unter solchen Werten die Energie seit Mitternacht.
+Ein Wert mit Vorzeichen ergibt den Saldo, beim Netz also Bezug minus Einspeisung; wer beides einzeln sehen will, zeichnet
+zwei Werte auf, z.B. `record("Netzbezug", max(netz, 0), "W")` und `record("Einspeisung", max(-netz, 0), "W")`.
 
 - Aufgezeichnet wird nur bei eingeschalteter Datenaufzeichnung und nicht im Testlauf; dort steht der Wert im Log.
 - Die Werte bleiben so lange wie die übrigen Verlaufsdaten (Einstellungen, Datenaufzeichnung).

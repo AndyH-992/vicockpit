@@ -121,6 +121,11 @@ Umgebungsvariable ` + "`SCRIPT_FILES_DIR`" + ` festgelegt, Standard ist der Unte
 der Wärmepumpe von einem Stromzähler, die PV-Leistung oder eine Raumtemperatur aus Home Assistant. Die Werte erscheinen im Verlauf
 der Heizungsseite in der Gruppe „Extern“, Werte mit der Einheit ` + "`\"°C\"`" + ` auf der Temperaturachse, alle anderen rechts.
 Im Skript liest ` + "`history(\"ext:name\", minuten, agg)`" + ` sie wieder, mit denselben Auswertungen wie für die übrigen Spalten.
+Für Leistungen in W oder kW gibt ` + "`history(\"ext:PV\", 1440, \"kwh\")`" + ` die Energie im Zeitraum: Jeder Wert gilt bis zum
+nächsten, höchstens 15 Minuten (ein Ausfall zählt nicht als Leistung), der letzte bis jetzt. Es reicht also, nur bei Änderungen
+und sonst alle 5 bis 10 Minuten aufzuzeichnen. Die Übersicht zeigt unter solchen Werten die Energie seit Mitternacht.
+Ein Wert mit Vorzeichen ergibt den Saldo, beim Netz also Bezug minus Einspeisung; wer beides einzeln sehen will, zeichnet
+zwei Werte auf, z.B. ` + "`record(\"Netzbezug\", max(netz, 0), \"W\")`" + ` und ` + "`record(\"Einspeisung\", max(-netz, 0), \"W\")`" + `.
 
 - Aufgezeichnet wird nur bei eingeschalteter Datenaufzeichnung und nicht im Testlauf; dort steht der Wert im Log.
 - Die Werte bleiben so lange wie die übrigen Verlaufsdaten (Einstellungen, Datenaufzeichnung).

@@ -452,7 +452,8 @@ func scriptFunctions() []scriptFunc {
 			}},
 		{Name: "history", Category: "Werte", Sig: "history(column, minutes, agg)",
 			Desc: "Aggregat einer Spalte der Temperatur-Historie dieses Geräts über die letzten Minuten. agg: \"avg\", \"min\", \"max\", \"sum\", \"count\", \"last\", " +
-				"\"median\" (mittlerer Wert, unempfindlich gegen einzelne Ausreißer). " +
+				"\"median\" (mittlerer Wert, unempfindlich gegen einzelne Ausreißer), \"kwh\" (nur für ext:-Werte in W oder kW: Energie im Zeitraum; " +
+				"jeder Wert gilt bis zum nächsten, höchstens 15 Minuten, der letzte bis jetzt). " +
 				"Spalten wie outside_temp, dhw_temp, supply_temp, compressor_power (W), thermal_power (kW), compressor_active, volumetric_flow (l/h), " +
 				"internal_pump_target/internal_pump_current (Pumpenleistung Soll/Ist in %), four_way_valve (Stellung des 4/3-Wege-Ventils als Text, " +
 				"z.B. \"climateCircuitOne\" Heizen, \"domesticHotWater\" Warmwasser). Mit record aufgezeichnete Werte als \"ext:name\". Benötigt aktiviertes Temperatur-Logging.",
@@ -477,7 +478,7 @@ func scriptFunctions() []scriptFunc {
 				since := rc.now.Add(-time.Duration(minutes) * time.Minute).UTC().Format(time.RFC3339)
 				// Values recorded with record(name, …) of this house
 				if name, ok := strings.CutPrefix(col, "ext:"); ok {
-					return scriptExternalHistory(rc.ctx, db, rc.device.InstallationID, strings.TrimSpace(name), agg, since)
+					return scriptExternalHistory(rc.ctx, db, rc.device.InstallationID, strings.TrimSpace(name), agg, since, rc.now)
 				}
 				if !scriptHistoryColumn.MatchString(col) || !columnExists("temperature_snapshots", col) {
 					return nil, fmt.Errorf("unbekannte Spalte %q", col)
@@ -490,6 +491,8 @@ func scriptFunctions() []scriptFunc {
 					query = fmt.Sprintf("SELECT %s FROM temperature_snapshots WHERE installation_id = ? AND gateway_id = ? AND device_id = ? AND timestamp >= ? AND %s IS NOT NULL ORDER BY timestamp DESC LIMIT 1", col, col)
 				case "median":
 					return scriptHistoryMedian(rc.ctx, db, col, rc.device.InstallationID, rc.device.GatewaySerial, rc.device.DeviceID, since)
+				case "kwh":
+					return nil, fmt.Errorf("kwh gibt es nur für mit record aufgezeichnete Werte (\"ext:name\") in W oder kW")
 				default:
 					return nil, fmt.Errorf("agg muss avg, min, max, sum, count, last oder median sein")
 				}

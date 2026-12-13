@@ -96,12 +96,12 @@ func TestScriptRecordAndHistory(t *testing.T) {
 
 	since := now.Add(-10 * time.Minute).Format(time.RFC3339)
 	for agg, want := range map[string]any{"median": 910.0, "max": 1990.0, "min": 900.0, "count": int64(5), "last": 920.0} {
-		got, err := scriptExternalHistory(context.Background(), eventDB, "house1", "wp_leistung", agg, since)
+		got, err := scriptExternalHistory(context.Background(), eventDB, "house1", "wp_leistung", agg, since, now)
 		if err != nil || got != want {
 			t.Errorf("history ext %s = %v (%T), %v; want %v", agg, got, got, err, want)
 		}
 	}
-	if got, _ := scriptExternalHistory(context.Background(), eventDB, "house1", "unbekannt", "median", since); got != nil {
+	if got, _ := scriptExternalHistory(context.Background(), eventDB, "house1", "unbekannt", "median", since, now); got != nil {
 		t.Errorf("unknown name = %v, want nil", got)
 	}
 
@@ -245,5 +245,45 @@ func TestScriptSaveInactiveWithError(t *testing.T) {
 	}
 	if s := (&Script{Enabled: false, Code: `1 + 1`}); scriptSyntaxWarning(s) != "" {
 		t.Errorf("warning for a correct script: %q", scriptSyntaxWarning(s))
+	}
+}
+
+// kwh: each value holds until the next one, at most 15 minutes, the last one until now. Calls the helper
+// directly: history() in a script reads through aiReadOnlyDB, which follows the configured database path
+// (accounts store, ./viessmann_events.db) and not the test database.
+func TestScriptHistoryKwh(t *testing.T) {
+	withTestEventDB(t)
+	eventDB.Exec(`UPDATE temperature_log_settings SET enabled = 1`)
+	now := time.Now().UTC().Truncate(time.Second)
+	device := scriptDevice{AccountID: "a", InstallationID: "house1", GatewaySerial: "gw", DeviceID: "0"}
+	run := func(code string, at time.Time) *scriptRunResult {
+		rc := &scriptRun{ctx: context.Background(), device: device, now: at,
+			state: map[string]any{}, stateSet: map[string]bool{}, httpCache: map[string]any{}}
+		return rc.run(code)
+	}
+	// 1 kW for 10 minutes, 2 kW for 10 minutes, then nothing for an hour (meter down), then 0.5 kW
+	start := now.Add(-2 * time.Hour)
+	for _, p := range []struct {
+		min  int
+		code string
+	}{{0, `record("PV", 1000, "W")`}, {10, `record("PV", 2000, "W")`}, {80, `record("PV", 0.5, "kW")`}, {0, `record("Temp", 20, "°C")`}} {
+		if res := run(p.code, start.Add(time.Duration(p.min)*time.Minute)); res.Status != "ok" {
+			t.Fatalf("%s: %+v", p.code, res)
+		}
+	}
+	kwh := func(name string, minutes int) (any, error) {
+		since := now.Add(-time.Duration(minutes) * time.Minute).Format(time.RFC3339)
+		return scriptExternalHistory(context.Background(), eventDB, "house1", name, "kwh", since, now)
+	}
+	// 1 kW × 10 min + 2 kW × 15 min (capped) + 0.5 kW × 15 min (last one, capped) = 0.1667 + 0.5 + 0.125
+	if got, err := kwh("PV", 180); err != nil || got != 0.792 {
+		t.Errorf("kwh = %v, %v", got, err)
+	}
+	// Only the last 30 minutes: the 0.5 kW from 40 minutes ago are outside
+	if got, err := kwh("PV", 30); err != nil || got != nil {
+		t.Errorf("kwh without values = %v, %v", got, err)
+	}
+	if _, err := kwh("Temp", 180); err == nil || !strings.Contains(err.Error(), "W oder kW") {
+		t.Errorf("kwh of °C: %v", err)
 	}
 }
