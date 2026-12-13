@@ -287,3 +287,55 @@ func TestScriptHistoryKwh(t *testing.T) {
 		t.Errorf("kwh of °C: %v", err)
 	}
 }
+
+// Runs without an executed action are kept only when the log, variables or actions change, else hourly (#321)
+func TestScriptRunNews(t *testing.T) {
+	withTestEventDB(t)
+	s := &Script{ID: "s1"}
+	count := func() int {
+		var n int
+		eventDB.QueryRow(`SELECT COUNT(*) FROM script_runs WHERE script_id = 's1'`).Scan(&n)
+		return n
+	}
+	run := func(logs []string, state map[string]any, actions ...scriptAction) *scriptRunResult {
+		if actions == nil {
+			actions = []scriptAction{}
+		}
+		return &scriptRunResult{Status: "ok", Result: 1234.5, Logs: logs, State: state, Actions: actions}
+	}
+	steps := []struct {
+		name    string
+		trigger string
+		res     *scriptRunResult
+		want    int
+	}{
+		{"first run", "schedule", run([]string{}, nil), 1},
+		{"same, other result", "schedule", &scriptRunResult{Status: "ok", Result: 99.0, Logs: []string{}, Actions: []scriptAction{}}, 1},
+		{"a log line", "schedule", run([]string{"Leistung 900"}, nil), 2},
+		{"same log line", "schedule", run([]string{"Leistung 900"}, nil), 2},
+		{"a variable", "schedule", run([]string{"Leistung 900"}, map[string]any{"snap": int64(1765640000)}), 3},
+		{"same variable", "schedule", run([]string{"Leistung 900"}, map[string]any{"snap": int64(1765640000)}), 3},
+		{"snapshot taken", "schedule", run([]string{"Leistung 900"}, map[string]any{"snap": int64(1765640000)},
+			scriptAction{Function: "requestSnapshot", Status: "executed", Detail: "Aufnahme gespeichert"}), 4},
+		{"manual run", "manual", run([]string{"Leistung 900"}, map[string]any{"snap": int64(1765640000)}), 5},
+		{"error", "schedule", &scriptRunResult{Status: "error", Error: "kaputt", Logs: []string{}, Actions: []scriptAction{}}, 6},
+	}
+	for _, st := range steps {
+		scriptRecordRun(s, st.trigger, st.res)
+		if got := count(); got != st.want {
+			t.Fatalf("%s: %d runs kept, want %d", st.name, got, st.want)
+		}
+	}
+	// An hour after the latest kept run the same run is kept again as a sign of life
+	same := run([]string{}, nil)
+	scriptRecordRun(s, "schedule", same)
+	scriptRecordRun(s, "schedule", same)
+	if got := count(); got != 7 {
+		t.Fatalf("after the error: %d runs, want 7", got)
+	}
+	eventDB.Exec(`UPDATE script_runs SET timestamp = ? WHERE id = (SELECT MAX(id) FROM script_runs)`, time.Now().Add(-61*time.Minute).UTC().Format(time.RFC3339))
+	scriptRecordRun(s, "schedule", same)
+	if got := count(); got != 8 {
+		t.Fatalf("heartbeat: %d runs, want 8", got)
+	}
+}

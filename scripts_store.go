@@ -283,17 +283,54 @@ func scriptRecordRun(s *Script, trigger string, res *scriptRunResult) {
 			relevant = true
 		}
 	}
+	eventDB.Exec(`UPDATE scripts SET last_run = ?, last_status = ?, last_error = ? WHERE id = ?`, now, res.Status, res.Error, s.ID)
+	if !relevant && !scriptRunNews(s.ID, res, time.Now()) {
+		return
+	}
 	if _, err := eventDB.Exec(`INSERT INTO script_runs (script_id, timestamp, trigger, status, relevant, result) VALUES (?, ?, ?, ?, ?, ?)`,
 		s.ID, now, trigger, res.Status, relevant, string(data)); err != nil {
 		log.Printf("Script %s: failed to record run: %v", s.ID, err)
 	}
-	eventDB.Exec(`UPDATE scripts SET last_run = ?, last_status = ?, last_error = ? WHERE id = ?`, now, res.Status, res.Error, s.ID)
 	// Keep the latest runs plus relevant ones (errors, executed actions) separately, so a script
 	// running every minute doesn't push its last executed action out of the log
 	eventDB.Exec(`DELETE FROM script_runs WHERE script_id = ? AND relevant = 0 AND id NOT IN
 		(SELECT id FROM script_runs WHERE script_id = ? AND relevant = 0 ORDER BY id DESC LIMIT ?)`, s.ID, s.ID, scriptRunsKeep)
 	eventDB.Exec(`DELETE FROM script_runs WHERE script_id = ? AND relevant = 1 AND id NOT IN
 		(SELECT id FROM script_runs WHERE script_id = ? AND relevant = 1 ORDER BY id DESC LIMIT ?)`, s.ID, s.ID, scriptRunsKeep)
+}
+
+// scriptRunHeartbeat: a run without news is still kept this often, as a sign of life
+const scriptRunHeartbeat = time.Hour
+
+// scriptRunNews tells whether a run without an executed action is worth keeping: its log, variables or
+// actions differ from the latest kept run, or that is an hour old. A script recording a meter every two
+// minutes otherwise fills the log with identical runs (#321).
+func scriptRunNews(scriptID string, res *scriptRunResult, now time.Time) bool {
+	var ts, result string
+	if err := eventDB.QueryRow(`SELECT timestamp, result FROM script_runs WHERE script_id = ? ORDER BY id DESC LIMIT 1`,
+		scriptID).Scan(&ts, &result); err != nil {
+		return true
+	}
+	last, err := time.Parse(time.RFC3339, ts)
+	if err != nil || now.Sub(last) >= scriptRunHeartbeat {
+		return true
+	}
+	var prev scriptRunResult
+	if json.Unmarshal([]byte(result), &prev) != nil {
+		return true
+	}
+	return scriptRunSignature(&prev) != scriptRunSignature(res)
+}
+
+// scriptRunSignature: what a reader of the log sees change; not the result (a recorded value) or the
+// details of actions (they contain times)
+func scriptRunSignature(res *scriptRunResult) string {
+	actions := make([]string, len(res.Actions))
+	for i, a := range res.Actions {
+		actions[i] = a.Function + ":" + a.Status
+	}
+	data, _ := json.Marshal([]any{res.Status, res.Logs, res.State, actions})
+	return string(data)
 }
 
 // scriptRuns returns the latest runs; onlyRelevant returns only errors, manual runs and executed actions

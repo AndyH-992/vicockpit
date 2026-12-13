@@ -1036,7 +1036,7 @@ if t > 18.5 {
 5. Code anpassen und **„Testlauf (ohne Aktionen)“** klicken. Das Skript läuft mit echten Werten, ändert aber nichts. Das Ergebnis zeigt, welche Aktionen **ausgeführt würden**, die Log-Ausgaben und das Ergebnis.
 6. **Aktiv** einschalten und **Speichern**. Ab jetzt läuft das Skript nach Zeitplan.
 
-Mit **„Jetzt ausführen“** wird die gespeicherte Version sofort ausgeführt, inklusive Aktionen. Im **Protokoll** stehen alle Läufe mit Fehlern oder ausgeführten Änderungen (mit „auch Läufe ohne Änderung“ auch alle anderen).
+Mit **„Jetzt ausführen“** wird die gespeicherte Version sofort ausgeführt, inklusive Aktionen. Im **Protokoll** stehen alle Läufe mit Fehlern oder ausgeführten Änderungen. „auch Läufe ohne Änderung“ zeigt auch die übrigen; gespeichert wird ein solcher Lauf aber nur, wenn sich Log, Variablen oder Aktionen gegenüber dem vorigen geändert haben, sonst einmal pro Stunde als Lebenszeichen.
 
 ### Wie Aktionen ausgeführt werden
 
