@@ -156,7 +156,7 @@
         if (!text) return;
         if (tone === 'busy') el.append(h('span', { class: 'vc-spinner vc-status__spinner' }));
         else if (tone === 'ok') el.append(icon('check'));
-        else if (tone === 'error') el.append(icon('alert'));
+        else if (tone === 'error' || tone === 'warn') el.append(icon('alert'));
         el.append(h('span', { text: text }));
     }
 
@@ -451,7 +451,9 @@
         await loadScripts();
         const saved = state.scripts.find((s) => s.id === data.script.id) || data.script;
         await openScript(saved);
-        setStatus($('editorStatus'), 'Gespeichert' + (saved.enabled ? '' : ' (inaktiv)'), 'ok');
+        // An inactive script may be saved with an error (#319); it can't be switched on like that
+        if (data.warning) setStatus($('editorStatus'), 'Gespeichert (inaktiv). ' + data.warning, 'warn');
+        else setStatus($('editorStatus'), 'Gespeichert' + (saved.enabled ? '' : ' (inaktiv)'), 'ok');
     }
 
     async function test() {

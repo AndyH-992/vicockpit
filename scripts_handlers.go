@@ -49,7 +49,11 @@ func scriptsSaveHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"success": false, "error": err.Error()})
 		return
 	}
-	writeJSON(w, map[string]any{"success": true, "script": saved})
+	out := map[string]any{"success": true, "script": saved}
+	if warning := scriptSyntaxWarning(saved); warning != "" {
+		out["warning"] = warning
+	}
+	writeJSON(w, out)
 }
 
 // scriptsDeleteHandler handles POST /api/scripts/delete {"id": "..."}

@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -219,5 +221,29 @@ func TestScriptRecordExamplesCompile(t *testing.T) {
 		if err := validateScript(blocks[i]); err != nil {
 			t.Errorf("example %d: %v\n%s", i/2+1, err, blocks[i])
 		}
+	}
+}
+
+// #319: an inactive script can be saved with an error, e.g. to switch it off after going back to a
+// version without one of its functions; an active one can't
+func TestScriptSaveInactiveWithError(t *testing.T) {
+	withTestEventDB(t)
+	broken := func(enabled bool) *Script {
+		return &Script{Name: "Shelly", Schedule: "* * * * *", Enabled: enabled, Code: `unknownFunction("x")`,
+			scriptDevice: scriptDevice{AccountID: "a", InstallationID: "1", GatewaySerial: "gw", DeviceID: "0"}}
+	}
+	if _, err := saveScript(broken(true)); err == nil || !strings.Contains(err.Error(), "Inaktiv lässt sich") {
+		t.Fatalf("active with error: %v", err)
+	}
+	w := httptest.NewRecorder()
+	body, _ := json.Marshal(broken(false))
+	scriptsSaveHandler(w, httptest.NewRequest("POST", "/api/scripts/save", bytes.NewReader(body)))
+	var out map[string]any
+	json.Unmarshal(w.Body.Bytes(), &out)
+	if out["success"] != true || !strings.HasPrefix(fmt.Sprint(out["warning"]), "Syntaxfehler") {
+		t.Fatalf("inactive with error: %v", out)
+	}
+	if s := (&Script{Enabled: false, Code: `1 + 1`}); scriptSyntaxWarning(s) != "" {
+		t.Errorf("warning for a correct script: %q", scriptSyntaxWarning(s))
 	}
 }

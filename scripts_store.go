@@ -168,10 +168,23 @@ func validateScriptDefinition(s *Script) error {
 	if strings.TrimSpace(s.Code) == "" {
 		return fmt.Errorf("Skript-Code fehlt")
 	}
-	if err := validateScript(s.Code); err != nil {
-		return fmt.Errorf("Syntaxfehler: %v", err)
+	// An inactive script may have errors (#319): while writing it, and after going back to a version
+	// that lacks one of its functions, it must still be possible to switch it off
+	if err := validateScript(s.Code); err != nil && s.Enabled {
+		return fmt.Errorf("Syntaxfehler: %v. Inaktiv lässt sich das Skript trotzdem speichern", err)
 	}
 	return nil
+}
+
+// scriptSyntaxWarning tells the error of an inactive script that was saved with one
+func scriptSyntaxWarning(s *Script) string {
+	if s == nil || s.Enabled {
+		return ""
+	}
+	if err := validateScript(s.Code); err != nil {
+		return "Syntaxfehler: " + err.Error()
+	}
+	return ""
 }
 
 // saveScript creates or updates a script and reloads the scheduler

@@ -686,7 +686,11 @@ func aiScriptTools() []aiTool {
 				if err != nil {
 					return "", err
 				}
-				return toJSON(map[string]interface{}{"success": true, "script": saved, "nextRuns": scriptNextRuns(saved.Schedule, 3)}), nil
+				out := map[string]interface{}{"success": true, "script": saved, "nextRuns": scriptNextRuns(saved.Schedule, 3)}
+				if warning := scriptSyntaxWarning(saved); warning != "" {
+					out["warning"] = warning + " (inaktiv gespeichert; vor dem Aktivieren beheben)"
+				}
+				return toJSON(out), nil
 			},
 		},
 		{
