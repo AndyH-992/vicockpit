@@ -357,13 +357,39 @@ function renderRefrigerantCircuitVisual(kf, schema) {
     // When defrosting the valve crosses over: the evaporator gets the hot gas, the circuit runs the
     // other way round; the compressor itself always takes in suction gas and gives off hot gas.
     const ref = (normal, reversed) => running ? (defrost ? reversed : normal) : '';
-    const hasEconomizer = v.economizer !== null || v.valve2 !== null;
-    const refrigerant = `
+    // Vitocal 250-A family (also 250-AH): as in its service menu, no injection but an inner heat exchanger.
+    // The liquid goes from the condenser over valve 1 through the exchanger and over valve 2, which expands
+    // it, to the evaporator; the suction gas from the four-way valve takes up heat in the exchanger on its
+    // way to the compressor. The economizer temperature of the API is the liquid at the exchanger.
+    const variant = raw('heating.device.variant', 'value') ?? raw('device.variant', 'value');
+    const family = raw('device.productIdentification', 'product');
+    const innerExchanger = typeof variant === 'string'
+        ? /^Vitocal25\dA/i.test(variant)
+        : /^VC25\d$/.test((family && family.productFamily) || '');
+    const hasEconomizer = !innerExchanger && (v.economizer !== null || v.valve2 !== null);
+    const liquidLine = innerExchanger ? `
+        ${pipe('M288,100 H240', ref('cold', 'warm'), running, defrost)}
+        ${pipe('M430,100 H312', ref('warm', 'cold'), running, defrost)}
+        ${pipe('M628,100 H490', ref('warm', 'cold'), running, defrost)}
+        ${pipe('M740,100 H652', ref('warm', 'cold'), running, defrost)}
+        ${pipe('M452,328 V312 H410 V150 H430', running ? 'cool' : '', running)}
+        ${pipe('M460,182 V222', running ? 'cool' : '', running)}
+        ${plates(430, 82, 60, 100)}
+        ${valveSymbol(300, 100)}
+        ${valveSymbol(640, 100)}
+        ${spot(460, 50, 'Innerer WT', amount(v.economizer, '°C'), { align: 'middle', title: 'Innerer Wärmeübertrager: die Flüssigkeit vom Verflüssiger wärmt das Sauggas vor dem Verdichter. Temperatur der Flüssigkeit' })}
+        ${spot(300, 66, 'Ventil 2', amount(v.valve2, '%', 0), { align: 'middle', title: 'Öffnung Expansionsventil 2: entspannt die Flüssigkeit vor dem Verdampfer' })}
+        ${spot(640, 66, 'Ventil 1', amount(v.valve1, '%', 0), { align: 'middle', title: 'Öffnung Expansionsventil 1, zwischen Verflüssiger und innerem Wärmeübertrager' })}
+    ` : `
         ${pipe('M368,100 H240', ref('cold', 'warm'), running, defrost)}
         ${pipe('M740,100 H392', ref('warm', 'cold'), running, defrost)}
+        ${pipe('M452,328 V276', running ? 'cool' : '', running)}
+        ${valveSymbol(380, 100)}
+        ${spot(380, 66, 'Expansion', amount(v.valve1, '%', 0), { align: 'middle', title: 'Öffnung Expansionsventil' })}`;
+    const refrigerant = `
+        ${liquidLine}
         ${pipe('M240,340 H446', ref('cool', 'hot'), running, defrost)}
         ${pipe('M474,340 H740', ref('hot', 'cool'), running, defrost)}
-        ${pipe('M452,328 V276', running ? 'cool' : '', running)}
         ${pipe('M468,276 V328', running ? 'hot' : '', running)}
         ${hasEconomizer ? `
             ${pipe('M650,100 V138', running && !defrost ? 'warm' : '', running && !defrost)}
@@ -373,7 +399,6 @@ function renderRefrigerantCircuitVisual(kf, schema) {
             ${spot(535, 50, 'Economizer', amount(v.economizer, '°C'), { align: 'middle', title: 'Economizer, Flüssigkeitstemperatur' })}
             ${spot(666, 142, 'Einspritzung', amount(v.valve2, '%', 0), { title: 'Öffnung Expansionsventil 2 (Einspritzung)' })}
         ` : ''}
-        ${valveSymbol(380, 100)}
         ${brine ? plates(200, 80, 40, 280) : finnedCoil(200, 80, 40, 280, ref('cold', 'hot'), running, defrost)}
         ${caption(220, 'Verdampfer')}
         ${plates(740, 80, 40, 280)}
@@ -396,9 +421,9 @@ function renderRefrigerantCircuitVisual(kf, schema) {
             series: 'compressor_speed',
             title: 'Drehzahl Verdichter' + (speedShare !== null ? ' und Anteil am Drehzahlbereich' : '') }) : ''}
         ${v.oil !== null ? `<text class="hz-plant__label" x="500" y="274"><title>Öltemperatur Verdichter</title>Öl ${fmt(v.oil)} °C</text>` : ''}
-        ${spot(420, 232, 'Strom', electricW === null ? null : (electricW < 1000 ? amount(electricW, 'W', 0) : amount(electricW / 1000, 'kW', 2)), {
-            align: 'end', series: 'compressor_power', title: 'Elektrische Leistung Verdichter' + (correctionFactor !== 1 ? ', korrigiert' : '') })}
-        ${spot(440, 296, 'Sauggas', join(amount(v.suction ?? v.suctionLine, '°C'), amount(v.suctionPressure ?? v.suctionLinePressure, 'bar', 2)), {
+        ${spot(innerExchanger ? 500 : 420, innerExchanger ? 182 : 232, 'Strom', electricW === null ? null : (electricW < 1000 ? amount(electricW, 'W', 0) : amount(electricW / 1000, 'kW', 2)), {
+            align: innerExchanger ? 'start' : 'end', series: 'compressor_power', title: 'Elektrische Leistung Verdichter' + (correctionFactor !== 1 ? ', korrigiert' : '') })}
+        ${spot(innerExchanger ? 400 : 440, innerExchanger ? 262 : 296, 'Sauggas', join(amount(v.suction ?? v.suctionLine, '°C'), amount(v.suctionPressure ?? v.suctionLinePressure, 'bar', 2)), {
             align: 'end', series: v.suction !== null ? 'compressor_inlet_temp' : '', title: 'Sauggas am Verdichtereintritt: Temperatur und Druck' })}
         ${spot(480, 296, 'Heißgas', join(amount(v.hotGas ?? v.hotGasLine, '°C'), amount(v.hotGasPressure, 'bar', 2)), {
             series: v.hotGas !== null ? 'compressor_outlet_temp' : '', title: 'Heißgas am Verdichteraustritt: Temperatur und Druck' })}
@@ -407,7 +432,6 @@ function renderRefrigerantCircuitVisual(kf, schema) {
         ${v.hotGas !== null ? spot(600, 372, 'Heißgasleitung', amount(v.hotGasLine, '°C'), { align: 'middle', title: 'Heißgastemperatur in der Leitung' }) : ''}
         ${kf.evaporatorBaseHeater?.value === true ? `<text class="hz-plant__note is-on" x="220" y="406" text-anchor="middle">Wannenheizung an</text>` : ''}
 
-        ${spot(380, 66, 'Expansion', amount(v.valve1, '%', 0), { align: 'middle', title: 'Öffnung Expansionsventil' })}
         ${spot(730, 66, 'Flüssig', amount(v.liquid ?? v.liquidLine, '°C'), { align: 'end', title: 'Flüssigkeitstemperatur nach dem Verflüssiger' })}
         ${v.liquid !== null ? spot(730, 122, 'Flüssiggas', amount(v.liquidLine, '°C'), { align: 'end', title: 'Flüssiggastemperatur' }) : ''}
         ${spot(254, 140, 'Verdampfung', amount(v.evaporation, '°C'), { title: 'Verdampfungstemperatur (Flüssigkeit im Verdampfer)' })}
