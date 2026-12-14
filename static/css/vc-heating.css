@@ -188,6 +188,9 @@
     to { transform: rotate(360deg); }
 }
 
+/* Branch of a pipe (hybrid: the water of the heat pump splits to the gas boiler and past it) */
+.hz-plant__joint { fill: var(--color-border-strong); }
+
 .hz-plant__switch.is-on .hz-plant__part,
 .hz-plant__switch.is-on .hz-plant__mark,
 .hz-plant__heater.is-on .hz-plant__part,

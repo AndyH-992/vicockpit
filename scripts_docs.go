@@ -30,6 +30,7 @@ Zeitplan (Cron) im Hintergrund ausgeführt. Jedes Skript gehört zu genau einem 
   2 API-Aufrufe), Skripte lesen nur aus diesem Cache. Die Vorhersage reicht 5 Tage in 3-Stunden-Schritten; ein Schritt gilt für
   1,5 Stunden vor bis 1,5 Stunden nach seiner Uhrzeit (der Wert für 16:00 also für 14:30–17:30). Alle Zeiten sind lokale Zeit.
 - **Externe Daten**: ` + "`httpGet`" + ` liest Werte aus anderen Systemen im Heimnetz (evcc, Home Assistant, Shelly, Tasmota, ioBroker …),
+  ` + "`modbus`" + ` Register von Wechselrichtern, Zählern und Batterien per Modbus TCP (z.B. SMA),
   ` + "`readFile`" + ` aus Dateien, die ein anderes Programm schreibt. Ist eine Quelle nicht erreichbar, ist der Wert ` + "`nil`" + `
   und der Grund steht im Log; das Skript läuft weiter. Einzelne Werte werden mit einem **Pfad** herausgezogen (siehe unten).
 - **Aktionen** (` + "`set...`" + `, ` + "`start...`" + `) prüfen zuerst den aktuellen Wert und rufen die API nur auf, wenn sich etwas ändert.

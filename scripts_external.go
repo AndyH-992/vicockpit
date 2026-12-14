@@ -419,6 +419,7 @@ func scriptExternalFunctions() []scriptFunc {
 				}
 				return extractPath(parseExternal(data), path)
 			}},
+		scriptModbusFunction(),
 		{Name: "jsonPath", Category: "Externe Daten", Sig: "jsonPath(value, path)",
 			Desc:    "Zieht einen Wert aus einer Map/Liste (z.B. einem vorher mit httpGet geholten Ergebnis) oder aus JSON-Text heraus. nil, wenn der Pfad nicht existiert.",
 			Example: "jsonPath(state, \"loadpoints[0].chargePower\")",

@@ -486,9 +486,15 @@ function renderRefrigerantCircuitVisual(kf, schema) {
     const pumpOn = (v.pump || 0) > 0 || (v.flow || 0) > 0;
     // Water from the condenser; with the compressor off it is only as warm as the return
     const hpOut = !waterFlowing ? '' : (running ? (defrost ? 'warm' : 'hot') : (hybrid ? 'warm' : 'hot'));
-    // Gas boiler in series after the condenser, switched in by the three-way valve, otherwise bypassed
-    const gasThrough = hybrid && gasActive;
-    const supply = gasThrough ? 'hot' : hpOut;
+    // Gas boiler in series after the condenser: the water of the heat pump branches off to it, its supply
+    // comes back to the 3-way mixing valve W26 (Viessmann scheme 4742690), which mixes it with the water
+    // that goes past. The API reports the share of the boiler in percent; without it the boiler takes
+    // all water while it heats and none otherwise.
+    const mixShare = typeof gasValve === 'number' ? Math.max(0, Math.min(100, gasValve)) : null;
+    const gasThrough = hybrid && waterFlowing && (mixShare !== null ? mixShare > 0 : gasActive);
+    const gasBypass = hybrid && waterFlowing && (mixShare !== null ? mixShare < 100 : !gasActive);
+    const gasOut = gasActive ? 'hot' : hpOut;
+    const supply = gasThrough && gasActive ? 'hot' : hpOut;
     const back = waterFlowing ? 'warm' : '';
     const toBuffer = waterFlowing && !dhwCharging;
     const toDhw = waterFlowing && dhwCharging;
@@ -525,15 +531,19 @@ function renderRefrigerantCircuitVisual(kf, schema) {
         (rodShown ? (both ? heaterBox(856, 'Heizstab', rodOn, 146, 864, rodTitle) : heaterBox(834, 'Heizstab', rodOn, 128, 850, rodTitle)) : '');
 
     const hybridParts = hybrid ? `
-        ${pipe('M780,100 H798', hpOut, waterFlowing)}
-        ${pipe('M822,100 H900', gasThrough ? '' : hpOut, waterFlowing && !gasThrough)}
-        ${pipe('M810,112 V206 H850', gasThrough ? hpOut : '', gasThrough)}
-        ${pipe('M900,150 V100', gasThrough ? 'hot' : '', gasThrough)}
-        ${pipe(`M900,100 H${bufferX}`, supply, waterFlowing)}
+        ${pipe('M780,100 H810', hpOut, waterFlowing)}
+        ${pipe('M810,100 H888', gasBypass ? hpOut : '', gasBypass)}
+        ${pipe('M810,100 V206 H850', gasThrough ? hpOut : '', gasThrough)}
+        ${pipe('M900,150 V112', gasThrough ? gasOut : '', gasThrough)}
+        ${pipe(`M912,100 H${bufferX}`, supply, waterFlowing)}
+        <circle class="hz-plant__joint" cx="810" cy="100" r="3"/>
         <g class="hz-plant__switch${gasThrough ? ' is-on' : ''}">
-            <title>3-Wege-Umschaltventil: ${gasThrough ? 'Heizwasser durch das Gas-Brennwertgerät' : 'Gas-Brennwertgerät umgangen'}${typeof gasValve === 'number' ? ` (Stellung ${fmt(gasValve, 0)} %)` : ''}</title>
-            <path class="hz-plant__part" d="M798,92 L798,108 L810,100 Z M822,92 L822,108 L810,100 Z M802,112 L818,112 L810,100 Z"/>
+            <title>3-Wege-Mischventil: ${mixShare === null
+                ? (gasThrough ? 'Heizwasser durch das Gas-Brennwertgerät' : 'Gas-Brennwertgerät umgangen')
+                : `${fmt(mixShare, 0)} % vom Gas-Brennwertgerät, ${fmt(100 - mixShare, 0)} % an ihm vorbei`}</title>
+            <path class="hz-plant__part" d="M888,92 L888,108 L900,100 Z M912,92 L912,108 L900,100 Z M892,112 L908,112 L900,100 Z"/>
         </g>
+        ${mixShare !== null ? spot(900, 66, 'Mischer', amount(mixShare, '%', 0), { align: 'middle', title: 'Anteil vom Gas-Brennwertgerät am gemeinsamen Vorlauf (3-Wege-Mischventil)' }) : ''}
         ${partner ? `<a class="hz-plant__link" href="${partner.href}">${gasBlock}</a>` : gasBlock}
         ${spot(962, 170, 'Kessel', amount(gasSupply, '°C'), { title: 'Vorlauftemperatur Gas-Brennwertgerät' })}
         ${spot(962, 218, 'Brenner', gasState, { title: 'Brenner' + (gasModulation !== null ? ', Modulation' : '') })}
@@ -562,7 +572,7 @@ function renderRefrigerantCircuitVisual(kf, schema) {
         ${dhwExists ? tank(dhwX, 'Warmwasser', v.dhw, 'dhw_temp', dhwCharging ? 'on' : '', dhwNote) : ''}
         ${spot(790, 66, 'Vorlauf', amount(v.secondarySupply, '°C'), { series: 'hp_secondary_circuit_supply_temp', title: 'Vorlauftemperatur Sekundärkreis' })}
         ${hasBuffer ? spot(950 + wx, 66, 'Heizkreis', amount(v.circuitSupply, '°C'), { align: 'middle', series: 'heating_circuit_0_supply_temp', title: 'Vorlauftemperatur Heizkreis 1' }) : ''}
-        ${!hasBuffer && v.commonSupply !== null ? spot(950 + wx, 66, 'Gemeinsam', amount(v.commonSupply, '°C'), { align: 'middle', series: 'boiler_temp', title: 'Gemeinsame Vorlauftemperatur hinter dem Heizstab' }) : ''}
+        ${!hasBuffer && v.commonSupply !== null ? spot(950 + wx, 66, 'Gemeinsam', amount(v.commonSupply, '°C'), { align: 'middle', series: 'boiler_temp', title: 'Gemeinsame Vorlauftemperatur hinter ' + (hybrid ? 'dem Mischventil' : 'dem Heizstab') }) : ''}
         ${spot(800, 296, 'Rücklauf', amount(v.returnTemp, '°C'), { series: 'return_temp', title: 'Rücklauftemperatur' })}
         ${spot(850, 372, 'Pumpe', amount(v.pump, '%', 0), { align: 'middle', series: 'internal_pump_current', title: 'Drehzahl interne Pumpe' })}
         ${spot(938 + wx, 372, 'Durchfluss', amount(v.flow, 'l/h', 0), { align: 'middle', series: 'volumetric_flow', title: 'Volumenstrom' })}
