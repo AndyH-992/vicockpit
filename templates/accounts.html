@@ -312,6 +312,19 @@
                     Viessmann erlaubt 120 Abrufe in 10 Minuten und 1450 in 24 Stunden. ViCockpit bremst sich selbst bei
                     <span id="stLimit10MinText">110</span> und <span id="stLimit24HrText">1400</span> Abrufen, damit ein Sicherheitsabstand bleibt.
                 </p>
+                <div class="vc-fields st-fields st-autorefresh">
+                    <label class="vc-field">
+                        <span class="vc-field__label">Seiten automatisch aktualisieren</span>
+                        <select class="vc-select" id="stAutoRefresh">
+                            <option value="0">Aus</option>
+                            <option value="10">Alle 10 Minuten</option>
+                            <option value="15">Alle 15 Minuten</option>
+                            <option value="30">Alle 30 Minuten</option>
+                            <option value="60">Jede Stunde</option>
+                        </select>
+                        <span class="vc-field__hint">Übersicht und Heizung in diesem Browser. Eine Seite im Hintergrund lädt erst nach, wenn sie wieder sichtbar ist. Die Werte sind bis zu 5 Minuten zwischengespeichert, jedes Neuladen danach kostet einen Abruf pro Gerät.</span>
+                    </label>
+                </div>
             </div>
         </section>
     </main>

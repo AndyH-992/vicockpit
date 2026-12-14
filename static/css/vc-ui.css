@@ -757,6 +757,23 @@ a.vc-row > .vc-icon { width: 16px; height: 16px; color: var(--color-text-faint);
     color: var(--color-accent-text);
 }
 
+/* Actions at the end of the marks (time of the values, reload); stay in view when the marks scroll sideways */
+.vc-anchors__end {
+    position: sticky;
+    right: 0;
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-2);
+    margin-left: auto;
+    padding-left: var(--space-2);
+    background: var(--color-bg);
+}
+
+@media (max-width: 700px) {
+    .vc-anchors__end .vc-stamp { display: none; }
+}
+
 /* --- Tabs: switch between things of the same kind ------------------------------------------ */
 
 .vc-tabs {

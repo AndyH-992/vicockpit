@@ -252,8 +252,14 @@
             // Jump marks for all sections, including chart and consumption that live outside of the rendered content
             const anchors = [...sections, { id: 'verlauf', label: 'Verlauf' }, { id: 'verbrauch', label: 'Verbrauch' }, ...detailSections];
             const anchorNav = document.getElementById('sectionAnchors');
+            // At the end: time of the values and reload, so both stay in view further down (chart)
+            const busy = document.getElementById('refreshBtn').classList.contains('is-busy');
             anchorNav.innerHTML = anchors.map(anchor =>
-                `<a href="#${anchor.id}"${document.getElementById(anchor.id).hidden ? ' hidden' : ''}>${anchor.label}</a>`).join('');
+                `<a href="#${anchor.id}"${document.getElementById(anchor.id).hidden ? ' hidden' : ''}>${anchor.label}</a>`).join('') + `
+                <span class="vc-anchors__end">
+                    <span class="vc-stamp" id="anchorStamp">Stand ${escapeHtml(document.getElementById('lastUpdate').textContent)}</span>
+                    <button type="button" class="vc-btn vc-btn--sm vc-btn--icon${busy ? ' is-busy' : ''}" id="anchorRefreshBtn" title="Werte neu von der Anlage laden" aria-label="Aktualisieren">${uiIcon('refresh')}</button>
+                </span>`;
             anchorNav.hidden = sections.length + detailSections.length < 2;
             markCurrentSection();
 

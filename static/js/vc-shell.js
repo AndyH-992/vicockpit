@@ -10,6 +10,10 @@
     // Pages that show one house and read it from ?installationId=
     const HOUSE_PAGES = ['overview', 'heating', 'rooms', 'ventilation', 'energy'];
     const NOTICE_REFRESH_MS = 5 * 60 * 1000;
+    // Automatic reload of the values on overview and heating, chosen per browser in the settings
+    const AUTO_REFRESH_KEY = 'vicockpit_auto_refresh';
+    const AUTO_REFRESH_CHOICES = [0, 10, 15, 30, 60];
+    const AUTO_REFRESH_DEFAULT = 10;
 
     const root = document.documentElement;
     const $ = (id) => document.getElementById(id);
@@ -508,6 +512,35 @@
         if (!(event.target instanceof Element) || !event.target.closest('.vc-spark')) closeSparks(null);
     });
 
+    // ------------------------------------------------------------------
+    // Automatic reload
+    // ------------------------------------------------------------------
+
+    // Minutes between two automatic reloads, 0 = off
+    function autoRefreshMinutes() {
+        const minutes = parseInt(store.get(AUTO_REFRESH_KEY), 10);
+        return AUTO_REFRESH_CHOICES.includes(minutes) ? minutes : AUTO_REFRESH_DEFAULT;
+    }
+
+    // Runs job each time the chosen minutes have passed since the last load. A page in a
+    // background tab waits and loads once it is shown again, so it does not use API calls unseen.
+    // The page calls touch() on every load of its own, the next automatic one counts from there.
+    function autoRefresh(job) {
+        let last = Date.now();
+        const due = () => {
+            const minutes = autoRefreshMinutes();
+            return minutes > 0 && Date.now() - last >= minutes * 60 * 1000;
+        };
+        const check = () => {
+            if (document.hidden || !due()) return;
+            last = Date.now();
+            job();
+        };
+        setInterval(check, 30 * 1000);
+        document.addEventListener('visibilitychange', check);
+        return { touch() { last = Date.now(); } };
+    }
+
     window.ViCockpit = {
         h,
         spark,
@@ -525,6 +558,10 @@
         houses: () => houses,
         // Pages that can switch the house without reloading register here
         onHouseChange(listener) { houseListeners.push(listener); },
+        autoRefresh,
+        autoRefreshMinutes,
+        autoRefreshChoices: AUTO_REFRESH_CHOICES,
+        setAutoRefreshMinutes(minutes) { store.set(AUTO_REFRESH_KEY, String(minutes)); },
     };
 
     loadNotices();

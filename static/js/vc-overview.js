@@ -5,7 +5,6 @@
     'use strict';
     const { h, icon, lampbox } = window.ViCockpit;
 
-    const REFRESH_MS = 10 * 60 * 1000;
     // Same time range as the event log uses by default, so both share the backend cache
     const EVENT_DAYS = 1;
     const MAX_ROWS = 6;
@@ -27,6 +26,7 @@
         ventilation: 'Lüftungsgerät',
         electricityStorage: 'Stromspeicher',
         vehicleChargingStation: 'Wallbox',
+        '3rdPartyPV': 'Photovoltaik',
         tcu: 'Kommunikationsmodul',
         hems: 'Energiemanager',
         zigbee: 'Funkgerät',
@@ -39,6 +39,7 @@
         percent: '%',
         watt: 'W',
         kilowatt: 'kW',
+        kilowattpeak: 'kWp',
         kilowattHour: 'kWh',
         bar: 'bar',
         revolutionsPerSecond: 'U/s',
@@ -109,7 +110,7 @@
         if (typeof entry.value !== 'number') return { text: MODES[entry.value] || String(entry.value), unit: '' };
         // Compressor speed in U/min, as on the heating page
         if (entry.unit === 'revolutionsPerSecond') return { text: number(entry.value * 60, 0), unit: 'U/min' };
-        const digits = entry.unit === 'celsius' || entry.unit === 'kelvin' || entry.unit === 'bar' || entry.unit === 'kilowatt' ? 1 : 0;
+        const digits = entry.unit === 'celsius' || entry.unit === 'kelvin' || entry.unit === 'bar' || entry.unit === 'kilowatt' || entry.unit === 'kilowattpeak' ? 1 : 0;
         return { text: number(entry.value, digits), unit: UNITS[entry.unit] || '' };
     }
 
@@ -621,7 +622,9 @@
 
     function renderEnergy(energyCard, entries) {
         const storage = entries.filter((entry) => entry.device.deviceType === 'electricityStorage');
-        const others = entries.filter((entry) => entry.device.deviceType !== 'electricityStorage');
+        // Photovoltaics of another make behind the energy meter: only its power (#275)
+        const pv = entries.filter((entry) => entry.device.deviceType === '3rdPartyPV');
+        const others = entries.filter((entry) => entry.device.deviceType !== 'electricityStorage' && entry.device.deviceType !== '3rdPartyPV');
         const parts = [];
         if (storage.length) {
             const charge = firstProp(storage, 'ess.stateOfCharge');
@@ -629,6 +632,10 @@
                 readout('Photovoltaik', firstProp(storage, 'photovoltaic.production.current')),
                 readout('Batterie', charge, 'Leistung ' + plain(firstProp(storage, 'ess.power'))),
                 readout('Netz', firstProp(storage, 'pcc.transfer.power.exchange'))));
+        } else if (pv.length) {
+            parts.push(h('div', { class: 'vc-readouts' },
+                readout('Photovoltaik', firstProp(pv, 'photovoltaic.production.current')),
+                readout('Installiert', firstProp(pv, 'photovoltaic.installedPeakPower'))));
         }
         if (others.length) {
             parts.push(rows(others.map((entry) => row({
@@ -712,6 +719,7 @@
 
     async function load(reloadStructure) {
         const current = ++run;
+        autoRefreshTimer.touch();
         const refresh = $('ovRefresh');
         refresh.disabled = true;
         refresh.classList.add('is-busy');
@@ -850,9 +858,8 @@
         load(false);
     });
 
-    setInterval(() => {
-        if (!document.hidden) load(true);
-    }, REFRESH_MS);
+    // Interval from the settings (default 10 minutes); waits while the tab is in the background
+    const autoRefreshTimer = window.ViCockpit.autoRefresh(() => load(true));
 
     load(false);
 })();

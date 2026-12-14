@@ -371,7 +371,9 @@
                 node('grid', 'en-grid', 'Netz', magnitude(storage.gridPower), grid ? GRID_STATES[grid] : null))));
     }
 
-    function pvCard(storage) {
+    // pvOnly: photovoltaics of another make behind the energy meter, which delivers only power,
+    // status and peak power; the figures it does not have are left out instead of shown as dashes
+    function pvCard(storage, pvOnly) {
         const produces = pvProduces(storage);
         const share = isNum(storage.pvPower) && isNum(storage.pvPeak) && storage.pvPeak > 0 ? storage.pvPower / 1000 / storage.pvPeak * 100 : null;
 
@@ -380,10 +382,11 @@
         lead.classList.add('en-lead');
         if (share !== null) lead.lastChild.before(meter(share, 'en-meter--pv'));
 
+        const show = (value) => !pvOnly || isNum(value);
         const body = [lead, h('div', { class: 'vc-readouts en-figures' },
-            readout('Heute', isNum(storage.pvToday) ? number(storage.pvToday / 1000, 1) : null, 'kWh', 'sm'),
-            energyReadout('Gesamt', storage.pvTotal, 'sm'),
-            readout('Installiert', isNum(storage.pvPeak) ? number(storage.pvPeak, 1) : null, 'kWp', 'sm'))];
+            show(storage.pvToday) ? readout('Heute', isNum(storage.pvToday) ? number(storage.pvToday / 1000, 1) : null, 'kWh', 'sm') : null,
+            show(storage.pvTotal) ? energyReadout('Gesamt', storage.pvTotal, 'sm') : null,
+            show(storage.pvPeak) ? readout('Installiert', isNum(storage.pvPeak) ? number(storage.pvPeak, 1) : null, 'kWp', 'sm') : null)];
 
         // The strings appear as soon as one of them carries current
         if (storage.strings.some((string) => string.current > 0)) {
@@ -495,9 +498,13 @@
     function deviceCard(storage, device, wallboxDevice) {
         const mono = (text) => h('span', { class: 'vc-mono', text });
         const rows = [];
-        if (device) {
+        if (device && device.deviceType === '3rdPartyPV') {
+            rows.push(kvRow('Produkt', ['Photovoltaik am Energiezähler ', mono(device.modelId || '–')]));
+        } else if (device) {
             rows.push(kvRow('Produkt', ['Wechselrichter ', mono(device.modelId || '–')]));
             rows.push(kvRow('Systemtyp', storage.systemType ? (SYSTEM_TYPES[storage.systemType] || storage.systemType) : '–'));
+        }
+        if (device) {
             rows.push(kvRow('Gateway', device.gatewaySerial ? mono(device.gatewaySerial) : '–'));
             rows.push(kvRow('Geräte-ID', mono(device.deviceId || '–')));
             if (isNum(storage.ambient)) rows.push(kvRow('Umgebungstemperatur', number(storage.ambient, 1), '°C'));
@@ -570,11 +577,22 @@
         const storage = features ? storageModel(features) : null;
         const wallbox = wallboxFeatures ? wallboxModel(wallboxFeatures) : null;
 
+        // Photovoltaics of another make: no inverter, battery or grid values, so no energy flow either (#275)
+        const pvOnly = Boolean(storage && deviceInfo && deviceInfo.deviceType === '3rdPartyPV');
+
         // Large cards left, small ones right; on narrow windows the order of data-card applies
-        const left = storage ? [flowCard(storage, wallbox), pvCard(storage), gridCard(storage)] : [wallboxCard(wallbox)];
-        const right = storage
-            ? [batteryCard(storage), wallbox ? wallboxCard(wallbox) : null, modulesCard(storage), deviceCard(storage, deviceInfo, wallboxDevice)]
-            : [deviceCard(null, null, wallboxDevice)];
+        let left;
+        let right;
+        if (pvOnly) {
+            left = [pvCard(storage, true), wallbox ? wallboxCard(wallbox) : null];
+            right = [deviceCard(storage, deviceInfo, wallboxDevice)];
+        } else if (storage) {
+            left = [flowCard(storage, wallbox), pvCard(storage), gridCard(storage)];
+            right = [batteryCard(storage), wallbox ? wallboxCard(wallbox) : null, modulesCard(storage), deviceCard(storage, deviceInfo, wallboxDevice)];
+        } else {
+            left = [wallboxCard(wallbox)];
+            right = [deviceCard(null, null, wallboxDevice)];
+        }
 
         const contentDiv = $('vitochargeContent');
         contentDiv.textContent = '';
@@ -618,7 +636,7 @@
 
     function renderNoDevice() {
         renderState('energy', 'Kein Energiesystem in diesem Haus gefunden', [
-            'Für dieses Haus meldet die Viessmann-API weder einen Stromspeicher mit Wechselrichter (Vitocharge, Gerätetyp „electricityStorage“) noch eine Wallbox (Gerätetyp „vehicleChargingStation“).',
+            'Für dieses Haus meldet die Viessmann-API weder einen Stromspeicher mit Wechselrichter (Vitocharge, Gerätetyp „electricityStorage“) noch eine Photovoltaik am Energiezähler (Gerätetyp „3rdPartyPV“) noch eine Wallbox (Gerätetyp „vehicleChargingStation“).',
             'Photovoltaik, Batterie und Netz liest ViCockpit aus dem Vitocharge. Sobald er in der ViCare-App mit der Anlage verbunden ist, erscheint er hier von selbst.',
         ], retryButton('Erneut prüfen', false), [
             ['energy', 'Energiefluss', 'Was Photovoltaik, Batterie, Netz und Haus gerade leisten und wohin der Strom fließt'],
@@ -749,45 +767,51 @@
             const vitochargeDevice = devices.find((device) => device.modelId && device.modelId.includes('VitoCharge')) ||
                 devices.find((device) => device.deviceType === 'electricityStorage');
             const wallboxDevice = devices.find((device) => device.deviceType === 'vehicleChargingStation');
+            // Photovoltaics of another make behind the energy meter; a Vitocharge reports its own (#275)
+            const pvDevice = devices.find((device) => device.deviceType === '3rdPartyPV');
+            const storageDevice = vitochargeDevice || pvDevice;
             console.log('Energy devices of installation ' + currentInstallationId + ':',
                 devices.map((device) => [device.deviceType, device.modelId, device.gatewaySerial, device.deviceId].join(' / ')));
 
-            if (!vitochargeDevice && !wallboxDevice) {
+            if (!storageDevice && !wallboxDevice) {
                 renderNoDevice();
                 updateLastUpdate();
                 return;
             }
 
-            const gatewaySerial = (vitochargeDevice || wallboxDevice).gatewaySerial || '';
+            const gatewaySerial = (storageDevice || wallboxDevice).gatewaySerial || '';
             const [response, wallboxResponse] = await Promise.all([
-                vitochargeDevice ? fetch(featuresUrl(vitochargeDevice, gatewaySerial, forceRefresh)) : null,
+                storageDevice ? fetch(featuresUrl(storageDevice, gatewaySerial, forceRefresh)) : null,
                 // The wallbox is an addition to the storage system: without its values the rest is still shown
                 wallboxDevice
                     ? fetch(featuresUrl(wallboxDevice, wallboxDevice.gatewaySerial || gatewaySerial, forceRefresh)).catch((err) => {
-                        if (!vitochargeDevice) throw err;
+                        if (!storageDevice) throw err;
                         console.warn('Could not load wallbox data:', err);
                         return null;
                     })
                     : null,
             ]);
-            if ((vitochargeDevice && !response.ok) || (!vitochargeDevice && !wallboxResponse.ok)) {
-                throw new Error('API Fehler: ' + (vitochargeDevice ? response : wallboxResponse).status);
+            if ((storageDevice && !response.ok) || (!storageDevice && !wallboxResponse.ok)) {
+                throw new Error('API Fehler: ' + (storageDevice ? response : wallboxResponse).status);
             }
 
-            const features = vitochargeDevice ? await response.json() : null;
+            const features = storageDevice ? await response.json() : null;
             const wallboxFeatures = wallboxResponse && wallboxResponse.ok ? await wallboxResponse.json() : null;
             if (current !== run) return;
 
             const notices = [];
-            if (!vitochargeDevice) {
+            if (!storageDevice) {
                 notices.push(notice('Dieses Haus hat eine Wallbox, aber keinen Stromspeicher mit Wechselrichter (Vitocharge). Photovoltaik, Batterie und Netz erscheinen, sobald ein Vitocharge verbunden ist.'));
             } else if (wallboxDevice && !wallboxFeatures) {
                 notices.push(notice('Die Wallbox konnte nicht geladen werden' + (wallboxResponse ? ' (HTTP ' + wallboxResponse.status + ')' : '') +
                     '. Die übrigen Werte werden trotzdem angezeigt.', 'warn'));
             }
+            if (!vitochargeDevice && pvDevice) {
+                notices.push(notice('Für eine Photovoltaik am Energiezähler liefert die Viessmann-API nur Leistung, Status und installierte Leistung, keine Erträge, keinen Netzbezug und keine Einspeisung.'));
+            }
 
-            setHead(house, [vitochargeDevice ? 'Vitocharge VX3' : '', wallboxDevice ? 'Wallbox' : ''].filter(Boolean).join(' und '));
-            renderVitocharge(features, vitochargeDevice || null, wallboxFeatures, wallboxDevice || null, notices);
+            setHead(house, [vitochargeDevice ? 'Vitocharge VX3' : pvDevice ? 'Photovoltaik' : '', wallboxDevice ? 'Wallbox' : ''].filter(Boolean).join(' und '));
+            renderVitocharge(features, storageDevice || null, wallboxFeatures, wallboxDevice || null, notices);
             updateLastUpdate();
         } catch (error) {
             if (current !== run) return;

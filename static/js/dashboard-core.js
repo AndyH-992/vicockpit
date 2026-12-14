@@ -2,7 +2,7 @@
         let currentDeviceId = '0';
         let currentGatewaySerial = '';
         let installations = [];
-        let autoRefreshInterval = null;
+        let autoRefreshTimer = null;
 
         // Parse URL parameters
         const urlParams = new URLSearchParams(window.location.search);
@@ -263,6 +263,8 @@
             }
             contentDiv.setAttribute('aria-busy', 'true');
             refreshBtn.classList.add('is-busy');
+            document.getElementById('anchorRefreshBtn')?.classList.add('is-busy');
+            autoRefreshTimer?.touch();
 
             try {
                 // Get current device to extract gateway serial
@@ -349,6 +351,7 @@
             } finally {
                 contentDiv.removeAttribute('aria-busy');
                 refreshBtn.classList.remove('is-busy');
+                document.getElementById('anchorRefreshBtn')?.classList.remove('is-busy');
             }
         }
 
@@ -493,15 +496,13 @@
             const stamp = document.getElementById('lastUpdate');
             stamp.textContent = now.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
             stamp.title = 'Letzte Aktualisierung: ' + now.toLocaleTimeString('de-DE');
+            const anchorStamp = document.getElementById('anchorStamp');
+            if (anchorStamp) anchorStamp.textContent = 'Stand ' + stamp.textContent;
         }
 
+        // Interval from the settings (default 10 minutes); waits while the tab is in the background
         function startAutoRefresh() {
-            if (autoRefreshInterval) {
-                clearInterval(autoRefreshInterval);
-            }
-            autoRefreshInterval = setInterval(() => {
-                loadDashboard();
-            }, 600000); // Every 10 minutes
+            if (!autoRefreshTimer) autoRefreshTimer = window.ViCockpit.autoRefresh(() => loadDashboard());
         }
 
         // Event Listeners
@@ -514,6 +515,12 @@
         document.getElementById('refreshBtn').addEventListener('click', () => {
             console.log('Manual refresh triggered');
             loadDashboard(true); // Force refresh only on manual refresh button
+        });
+
+        // The same button in the jump marks, reachable anywhere on the page; the marks are rebuilt on every load
+        document.getElementById('sectionAnchors').addEventListener('click', (e) => {
+            if (!e.target.closest('#anchorRefreshBtn')) return;
+            loadDashboard(true);
         });
 
         document.getElementById('debugBtn').addEventListener('click', () => {

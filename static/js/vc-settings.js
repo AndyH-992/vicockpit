@@ -829,6 +829,15 @@
     $('tempSampleInterval').addEventListener('input', updateTempApiCallEstimation);
     $('tempLogSettingsForm').addEventListener('submit', saveTempLogSettings);
 
+    // Automatic reload of overview and heating: a setting of this browser, the pages read it on every check
+    const autoRefresh = $('stAutoRefresh');
+    autoRefresh.value = String(window.ViCockpit.autoRefreshMinutes());
+    autoRefresh.addEventListener('change', () => {
+        const minutes = Number(autoRefresh.value);
+        window.ViCockpit.setAutoRefreshMinutes(minutes);
+        toast(minutes ? 'Seiten laden alle ' + minutes + ' Minuten neu' : 'Automatisches Aktualisieren ist aus', 'ok');
+    });
+
     refresh();
 
     setInterval(() => {

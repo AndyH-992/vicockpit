@@ -207,6 +207,17 @@ func isSupportedDashboardDeviceType(deviceType string) bool {
 	}
 }
 
+// isEnergyDeviceType reports whether the energy page shows a device: storage system with inverter
+// (Vitocharge), wallbox, or photovoltaics of another make behind a Viessmann energy meter (#275)
+func isEnergyDeviceType(deviceType string) bool {
+	switch deviceType {
+	case "electricityStorage", "vehicleChargingStation", "3rdPartyPV":
+		return true
+	default:
+		return false
+	}
+}
+
 // sortDevices gives the devices of an installation a fixed order, heat pump first.
 // They are collected in a map, whose order changes from call to call.
 func sortDevices(devices []Device) {
@@ -690,8 +701,8 @@ func vitochargeDevicesHandler(w http.ResponseWriter, r *http.Request) {
 		// Iterate through gateways and their devices
 		for _, gateway := range installation.Gateways {
 			for _, gwDevice := range gateway.Devices {
-				// Include electricityStorage devices (Vitocharge) and vehicleChargingStation (Wallbox)
-				if gwDevice.DeviceType != "electricityStorage" && gwDevice.DeviceType != "vehicleChargingStation" {
+				// Storage system (Vitocharge), wallbox and photovoltaics of another make
+				if !isEnergyDeviceType(gwDevice.DeviceType) {
 					continue
 				}
 

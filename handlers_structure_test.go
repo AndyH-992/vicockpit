@@ -108,6 +108,26 @@ func TestBuildStructureHouseVentilation(t *testing.T) {
 	}
 }
 
+// Photovoltaics of another make behind a Viessmann energy meter, as the HEMS reports it (#275)
+func TestBuildStructureHouseThirdPartyPV(t *testing.T) {
+	installation := &Installation{Gateways: []Gateway{{Serial: "GW1", Devices: []GatewayDevice{
+		{DeviceID: "0", DeviceType: "heating", ModelID: "E3_Vitocal_16"},
+		{DeviceID: "0", DeviceType: "hems", ModelID: "E3_HEMS_511"},
+		{DeviceID: "hems-0", DeviceType: "3rdPartyPV", ModelID: "E3_HEMS_CANPV"},
+	}}}}
+	house := buildStructureHouse("42", installation, func(gatewaySerial, deviceID string) *DeviceFeatures { return nil })
+
+	if got, want := structureAreaKindsOf(house), []string{"heating", "energy"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("areas = %v, want %v", got, want)
+	}
+	if energy := house.Areas[1].Devices; len(energy) != 1 || energy[0].DeviceID != "hems-0" {
+		t.Errorf("energy devices = %+v, want the PV device", energy)
+	}
+	if len(house.Other) != 1 || house.Other[0].DeviceType != "hems" {
+		t.Errorf("other = %+v, want only the energy manager", house.Other)
+	}
+}
+
 func TestBuildStructureHouseWithoutInstallation(t *testing.T) {
 	house := buildStructureHouse("42", nil, func(gatewaySerial, deviceID string) *DeviceFeatures { return nil })
 	if house.InstallationID != "42" || house.Areas == nil || house.Gateways == nil || house.Other == nil || house.Absent == nil {

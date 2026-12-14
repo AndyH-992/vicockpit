@@ -117,7 +117,7 @@ func structureAreaOf(deviceType, modelID string) string {
 		return "heating"
 	case categorizeDevice(deviceType, modelID) != "":
 		return "rooms"
-	case deviceType == "electricityStorage" || deviceType == "vehicleChargingStation":
+	case isEnergyDeviceType(deviceType):
 		return "energy"
 	case isVitoventDevice(deviceType, modelID):
 		return "ventilation"
