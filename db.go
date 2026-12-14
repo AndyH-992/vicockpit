@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 	"strconv"
@@ -20,6 +21,15 @@ var (
 	dbMutex       sync.RWMutex
 	dbInitialized bool
 )
+
+// eventDBDSN opens the database with the pragmas set on every connection of the pool. A PRAGMA run
+// with Exec reaches only one connection: the others did not wait for a lock and gave SQLITE_BUSY at
+// once when the data recording and a script wrote at the same time. Transactions take the write lock
+// when they begin, so they wait for it there as well.
+func eventDBDSN(dbPath string) string {
+	return "file:" + strings.NewReplacer("%", "%25", "?", "%3f", "#", "%23").Replace(dbPath) +
+		"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_txlock=immediate"
+}
 
 // InitEventDatabase initializes the SQLite database for event archiving
 func InitEventDatabase(dbPath string) error {
@@ -44,21 +54,16 @@ func InitEventDatabase(dbPath string) error {
 	}
 
 	var err error
-	eventDB, err = sql.Open("sqlite", dbPath)
+	eventDB, err = sql.Open("sqlite", eventDBDSN(dbPath))
 	if err != nil {
 		return fmt.Errorf("failed to open database: %v", err)
 	}
 
-	// Enable WAL mode for better concurrency (allows simultaneous reads and writes)
+	// WAL mode for better concurrency (allows simultaneous reads and writes); checked here so that an
+	// error shows at the start
 	_, err = eventDB.Exec("PRAGMA journal_mode=WAL")
 	if err != nil {
 		return fmt.Errorf("failed to enable WAL mode: %v", err)
-	}
-
-	// Set busy timeout to 5 seconds to handle lock contention gracefully
-	_, err = eventDB.Exec("PRAGMA busy_timeout=5000")
-	if err != nil {
-		return fmt.Errorf("failed to set busy timeout: %v", err)
 	}
 
 	// Create events table with all fields from Event struct
