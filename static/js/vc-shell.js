@@ -8,7 +8,7 @@
     const HOUSE_KEY = 'vicockpit_house';
     const STRUCTURE_KEY = 'vicockpit_structure';
     // Pages that show one house and read it from ?installationId=
-    const HOUSE_PAGES = ['overview', 'heating', 'rooms', 'ventilation', 'energy'];
+    const HOUSE_PAGES = ['overview', 'heating', 'rooms', 'ventilation', 'energy', 'history'];
     const NOTICE_REFRESH_MS = 5 * 60 * 1000;
     // Automatic reload of the values on overview and heating, chosen per browser in the settings
     const AUTO_REFRESH_KEY = 'vicockpit_auto_refresh';

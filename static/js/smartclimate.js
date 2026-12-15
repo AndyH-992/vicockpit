@@ -486,16 +486,17 @@
         }
     }
 
-    // The heating page shows the room's series in its history; a house without heating has none
+    // The heating page shows the room's series in its history; a house without heating has the history page
     function externalHistoryHref(roomName) {
         const house = window.ViCockpit.house();
-        const heating = house && (house.areas || []).find((area) => area.kind === 'heating');
+        if (!house) return null;
+        const series = '&series=' + encodeURIComponent('ext:' + ROOM_HISTORY_PREFIX + roomName);
+        const heating = (house.areas || []).find((area) => area.kind === 'heating');
         const device = heating && (heating.devices || [])[0];
-        if (!device) return null;
+        if (!device) return '/verlauf?installationId=' + encodeURIComponent(house.installationId) + series;
         return '/dashboard?installationId=' + encodeURIComponent(house.installationId) +
             '&deviceId=' + encodeURIComponent(device.deviceId) +
-            '&gatewaySerial=' + encodeURIComponent(device.gatewaySerial) +
-            '&series=' + encodeURIComponent('ext:' + ROOM_HISTORY_PREFIX + roomName) + '#verlauf';
+            '&gatewaySerial=' + encodeURIComponent(device.gatewaySerial) + series + '#verlauf';
     }
 
     // +0,3 / −0,4 / 0,0

@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Verlauf - ViCockpit</title>
+    {{template "vc-head" .}}
+    <link rel="stylesheet" href="/static/css/vc-ui.css">
+    <link rel="stylesheet" href="/static/css/vc-heating.css">
+</head>
+<body class="vc-body vc-page" data-vc-page="{{.Page}}">
+    {{template "vc-shell" .}}
+
+    <main class="vc-main">
+        <div class="vc-pagehead">
+            <div>
+                <div class="vc-eyebrow">Verlauf</div>
+                <h1 class="vc-title" id="currentInstallation">Verlauf</h1>
+                <p class="vc-subtitle">Messwerte und Räume, die Skripte aufzeichnen</p>
+            </div>
+        </div>
+
+        <div id="historyNote"></div>
+
+        <!-- The same history as on the heating page, here with the values scripts record (record, setExternalRoom) -->
+        <section class="vc-section" id="verlauf" hidden>
+            <div id="chartMount"></div>
+        </section>
+    </main>
+
+    <script src="/static/js/echarts.min.js"></script>
+    <script src="/static/js/dashboard-ui.js"></script>
+    <script src="/static/js/dashboard-temperature-chart.js"></script>
+    <script src="/static/js/vc-history.js"></script>
+</body>
+</html>

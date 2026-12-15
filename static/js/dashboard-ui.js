@@ -58,8 +58,9 @@
         }
 
         // One line of a key and value list (inside uiKvList)
-        function uiKv(label, value, title = '') {
-            return `<div class="vc-kv__row"${title ? ` title="${escapeHtml(title)}"` : ''}><dt>${label}</dt><dd>${value}</dd></div>`;
+        // history: column of the data recording; where it has values, the label leads to the history (attachHistoryCurves)
+        function uiKv(label, value, title = '', history = '') {
+            return `<div class="vc-kv__row"${title ? ` title="${escapeHtml(title)}"` : ''}${history ? ` data-kv-history="${escapeHtml(history)}"` : ''}><dt>${label}</dt><dd>${value}</dd></div>`;
         }
 
         function uiKvGroup(label) {

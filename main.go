@@ -135,6 +135,7 @@ func main() {
 	http.HandleFunc("/smartclimate", smartClimatePageHandler)
 	http.HandleFunc("/vitovent", vitoventPageHandler)
 	http.HandleFunc("/vitocharge", vitochargePageHandler)
+	http.HandleFunc("/verlauf", historyPageHandler)
 	http.HandleFunc("/apitest", apiTestPageHandler)
 	http.HandleFunc("/assistant", assistantPageHandler)
 	http.HandleFunc("/scripts", scriptsPageHandler)

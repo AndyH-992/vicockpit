@@ -102,6 +102,11 @@ func vitochargePageHandler(w http.ResponseWriter, r *http.Request) {
 	renderPage(w, "vitocharge.html", "energy")
 }
 
+// historyPageHandler serves the history of the values scripts record for a house (record, setExternalRoom)
+func historyPageHandler(w http.ResponseWriter, r *http.Request) {
+	renderPage(w, "verlauf.html", "history")
+}
+
 func apiTestPageHandler(w http.ResponseWriter, r *http.Request) {
 	renderPage(w, "apitest.html", "apitest")
 }

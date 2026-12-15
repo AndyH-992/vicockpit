@@ -318,6 +318,17 @@
             '&gatewaySerial=' + encodeURIComponent(device.gatewaySerial);
     }
 
+    // History of the values scripts record for a house, optionally with one series ("ext:<name>") chosen: the
+    // heating page shows them together with the device values, a house without heating device has /verlauf
+    function historyHref(house, name) {
+        const heating = (house.areas || []).find((area) => area.kind === 'heating');
+        const device = heating && heating.devices.length ? heating.devices[0] : null;
+        const series = name ? '&series=' + encodeURIComponent('ext:' + name) : '';
+        return device
+            ? heatingHref(house, device) + series + '#verlauf'
+            : '/verlauf?installationId=' + encodeURIComponent(house.installationId) + series;
+    }
+
     // Feature → column of the data recording, as temperature_scheduler.go stores it
     function historyColumn(feature) {
         const circuit = /^heating\.circuits\.([0-3])\.sensors\.temperature\.supply$/.exec(feature);
@@ -529,7 +540,10 @@
         return { on: target.value - on.value, off: target.value + (off && typeof off.value === 'number' ? off.value : 0) };
     }
 
-    function renderRooms(roomsCard, area, data) {
+    // Rooms of another system (setExternalRoom) are recorded as "Raum: <name>": their row leads to the history
+    const EXTERNAL_ROOM_PREFIX = 'Raum: ';
+
+    function renderRooms(roomsCard, area, data, house) {
         const rooms = (data && data.rooms) || [];
         if (!rooms.length) {
             roomsCard.fill(
@@ -563,6 +577,7 @@
                 title: title(room),
                 sub: details.join(' · '),
                 value,
+                href: room.external && room.roomName ? historyHref(house, EXTERNAL_ROOM_PREFIX + room.roomName) : null,
             });
         }), rooms.length > MAX_ROWS ? (rooms.length - MAX_ROWS) + ' weitere' : null));
     }
@@ -587,7 +602,7 @@
         return kwh;
     }
 
-    function renderMeasurements(measureCard, series) {
+    function renderMeasurements(measureCard, series, house) {
         measureCard.fill(h('div', { class: 'vc-readouts' }, series.slice(0, MAX_MEASUREMENTS).map((s) => {
             const last = s.points[s.points.length - 1];
             const digits = Math.abs(last[1]) >= 100 ? 0 : 1;
@@ -600,6 +615,7 @@
                 h('div', { class: 'vc-readout__sub', text: 'Stand ' + time(last[0]) }));
             const curve = window.ViCockpit.spark({
                 points: s.points.map((p) => ({ t: p[0], v: p[1] })), value: last[1], unit: s.unit, label: s.name, digits,
+                href: historyHref(house, s.name),
             });
             if (curve) el.append(curve);
             return el;
@@ -780,7 +796,7 @@
                 const roomsCard = areaCard('rooms', side);
                 task(roomsCard, async () => {
                     const data = await fetchJSON('/api/rooms?installationId=' + encodeURIComponent(house.installationId));
-                    if (current === run) renderRooms(roomsCard, rooms, data);
+                    if (current === run) renderRooms(roomsCard, rooms, data, house);
                 });
             }
 
@@ -805,7 +821,7 @@
             // Recorded by scripts; the card only appears when there are values of the last 24 hours. In a house
             // with Viessmann devices it waits for them: up to SIDE_MEASUREMENTS stay in the side column, more get
             // the wide column under the heating, so the heating stays on top and nothing jumps while loading.
-            const measureCard = card('measurements', 'Messwerte', 'chart');
+            const measureCard = card('measurements', 'Messwerte', 'chart', { href: historyHref(house), linkText: 'Verlauf' });
             const sideSpot = document.createComment('Messwerte');
             measureCard.el.dataset.place = house.local ? 'top' : 'side';
             if (house.local) add(measureCard, main);
@@ -826,7 +842,7 @@
                         else main.prepend(measureCard.el);
                     }
                 }
-                if (series.length) renderMeasurements(measureCard, series);
+                if (series.length) renderMeasurements(measureCard, series, house);
                 else if (house.local) measureCard.note('Noch keine Messwerte. Ein Skript zeichnet sie mit record(name, wert, einheit) auf.');
             });
 

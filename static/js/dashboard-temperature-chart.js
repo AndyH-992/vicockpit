@@ -11,6 +11,10 @@ let availableDataFields = new Set();
 let selectedFields = new Set();
 let cachedTemperatureData = null;  // Store current data for re-rendering
 let externalSeries = [];           // Values scripts recorded with record() for this house (category "Extern")
+// The history page of a house (/verlauf) has no device: only the values scripts record (record, setExternalRoom)
+const historyExternalOnly = document.body.dataset.vcPage === 'history';
+// The selection saved in the browser, one for the heating page and one for the history page
+const fieldsStorageKey = historyExternalOnly ? 'vicockpit_history_fields' : 'vieventlog_graphic_fields';
 let savedFieldsLoaded = false;     // Flag: persisted fields loaded once from localStorage
 // A click on a small curve shows that series (focusTemperatureSeries). From the overview it comes as
 // ?series=… in the address the page was opened with; the page drops it from the address right away.
@@ -275,7 +279,7 @@ function restoreSelectedFields() {
     selectedFields = focusBefore;
     focusBefore = null;
     renderFilters();
-    if (cachedTemperatureData && cachedTemperatureData.length > 0) {
+    if (hasChartData()) {
         renderTemperatureChart(cachedTemperatureData);
     }
 }
@@ -441,7 +445,7 @@ function buildTemperatureChartSection() {
 
     // Display options: re-render with the data at hand
     const rerender = () => {
-        if (cachedTemperatureData && cachedTemperatureData.length > 0) {
+        if (hasChartData()) {
             renderTemperatureChart(cachedTemperatureData);
         }
     };
@@ -565,20 +569,28 @@ async function loadTemperatureData(silent = false) {
             apiUrl.slice(apiUrl.indexOf('&limit=')).replace(/&limit=\d+/, '');
         const externalRequest = fetch(externalUrl).then(r => r.ok ? r.json() : null).catch(() => null);
 
-        // Fetch data from API with gateway and device filter
-        const response = await fetch(apiUrl);
-        if (run !== temperatureLoadRun) return;
-        if (!response.ok) {
-            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        // Fetch data from API with gateway and device filter; the history page of a house has no device
+        let rows = [];
+        if (!historyExternalOnly) {
+            const response = await fetch(apiUrl);
+            if (run !== temperatureLoadRun) return;
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+            }
+            const result = await response.json();
+            if (run !== temperatureLoadRun) return;
+            rows = result.data || [];
         }
-
-        const result = await response.json();
+        const external = await externalRequest;
         if (run !== temperatureLoadRun) return;
+        const recorded = external && external.success ? external.series : [];
 
-        if (!result.data || result.data.length === 0) {
+        if (!rows.length && !recorded.some(s => s.points.length)) {
             if (!silent) {
                 cachedTemperatureData = null;
-                showChartMessage('Keine Temperaturdaten verfügbar. Temperatur-Logging muss aktiviert sein.');
+                showChartMessage(historyExternalOnly
+                    ? 'In diesem Zeitraum gibt es keine aufgezeichneten Werte. Skripte zeichnen sie mit record(…) und setExternalRoom(…) auf.'
+                    : 'Keine Temperaturdaten verfügbar. Temperatur-Logging muss aktiviert sein.');
                 // The selection of the previous device or range would do nothing here
                 const filters = document.getElementById('temperature-chart-filters');
                 if (filters) filters.hidden = true;
@@ -587,18 +599,16 @@ async function loadTemperatureData(silent = false) {
         }
 
         // Cache data for re-rendering when display options change
-        cachedTemperatureData = result.data;
-        const external = await externalRequest;
-        if (run !== temperatureLoadRun) return;
-        registerExternalFields(external && external.success ? external.series : []);
+        cachedTemperatureData = rows;
+        registerExternalFields(recorded);
 
         // Update available fields and filters
-        updateAvailableFields(result.data);
+        updateAvailableFields(rows);
         applyPendingFocus();
         renderFilters();
 
         // Render chart
-        renderTemperatureChart(result.data);
+        renderTemperatureChart(rows);
 
     } catch (error) {
         console.error('Error loading temperature data:', error);
@@ -622,7 +632,7 @@ function parseTimeRange(range) {
 // Save field settings to localStorage
 function saveSelectedFields() {
     try {
-        localStorage.setItem('vieventlog_graphic_fields', JSON.stringify([...selectedFields]));
+        localStorage.setItem(fieldsStorageKey, JSON.stringify([...selectedFields]));
         // Show success feedback
         const btn = document.getElementById('saveSelectedFieldsBtn');
         if (btn) {
@@ -642,7 +652,7 @@ function saveSelectedFields() {
 // Load field settings from localStorage (called once on initial data load)
 function loadSelectedFields() {
     try {
-        const saved = localStorage.getItem('vieventlog_graphic_fields');
+        const saved = localStorage.getItem(fieldsStorageKey);
         if (!saved) return;
         const parsed = JSON.parse(saved);
         if (!Array.isArray(parsed) || parsed.length === 0) return;
@@ -663,7 +673,7 @@ function presetSelectedFields() {
     selectedFields.clear();
     focusBefore = null;
     // Clear from localStorage
-    localStorage.removeItem('vieventlog_graphic_fields');
+    localStorage.removeItem(fieldsStorageKey);
     uiToast('Auswahl auf die Standardwerte zurückgesetzt', 'ok');
     if (temperatureChart) {
         loadTemperatureData();
@@ -745,12 +755,23 @@ function updateAvailableFields(data) {
             savedFieldsLoaded = true;
             loadSelectedFields();
         }
+
+        // None of the usual series recorded (history page of a house): the first values scripts record
+        if (![...selectedFields].some(f => availableDataFields.has(f))) {
+            [...(CHART_CATEGORIES['Extern'] || []), ...(CHART_CATEGORIES['Räume extern'] || [])]
+                .filter(f => availableDataFields.has(f)).slice(0, 4).forEach(f => selectedFields.add(f));
+        }
 		
     }
 }
 
 // Series key of a value recorded by a script with record(name, …)
 const EXTERNAL_ROOM_PREFIX = 'Raum: ';
+
+// Something to draw: rows of the data recording or values scripts recorded
+function hasChartData() {
+    return Boolean(cachedTemperatureData) && (cachedTemperatureData.length > 0 || externalSeries.some(s => s.points.length));
+}
 
 function externalField(name) {
     return 'ext:' + name;
@@ -840,7 +861,7 @@ function toggleField(field) {
     } else {
         selectedFields.add(field);
     }
-    if (cachedTemperatureData && cachedTemperatureData.length > 0) {
+    if (hasChartData()) {
         renderTemperatureChart(cachedTemperatureData);
     }
 }
@@ -868,7 +889,7 @@ function recordingGaps(timestamps) {
 
 // Render ECharts temperature chart
 function renderTemperatureChart(data) {
-    if (!temperatureChart || data.length === 0) return;
+    if (!temperatureChart || !hasChartData()) return;
     hideChartMessage();
 
     // Prepare series data - timestamps are ISO-8601 strings
@@ -1190,7 +1211,7 @@ function hideChartMessage() {
 
 // The chart takes its colours from the theme and its width from the page
 document.addEventListener('vc:themechange', () => {
-    if (temperatureChart && !temperatureChart.isDisposed() && cachedTemperatureData && cachedTemperatureData.length > 0) {
+    if (temperatureChart && !temperatureChart.isDisposed() && hasChartData()) {
         renderTemperatureChart(cachedTemperatureData);
     }
 });

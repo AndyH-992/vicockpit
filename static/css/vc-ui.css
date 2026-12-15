@@ -913,6 +913,24 @@ a.vc-row > .vc-icon { width: 16px; height: 16px; color: var(--color-text-faint);
 
 .vc-kv dt { color: var(--color-text-muted); }
 
+/* Label of a value the data recording has: leads to its history */
+.vc-kv__history {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.vc-kv__history .vc-icon { width: 14px; height: 14px; color: var(--color-text-faint); }
+.vc-kv__history:hover { color: var(--color-text); }
+.vc-kv__history:hover .vc-icon { color: var(--color-accent); }
+
 .vc-kv dd {
     margin: 0;
     font-weight: var(--weight-semibold);

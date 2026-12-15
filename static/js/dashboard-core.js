@@ -230,6 +230,24 @@
                 });
                 if (curve) el.append(curve);
             });
+            // Rows of the key-value lists (uiKv history): the label leads to the history where it has values
+            document.querySelectorAll('#dashboardContent [data-kv-history], #dashboardDetails [data-kv-history]').forEach(row => {
+                const column = row.dataset.kvHistory;
+                const label = row.querySelector('dt');
+                if (!label || label.querySelector('.vc-kv__history') || typeof focusTemperatureSeries !== 'function') return;
+                if (!window.ViCockpit.sparkPoints(rows, column).length) return;
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'vc-kv__history';
+                button.title = 'Verlauf anzeigen';
+                button.append(...label.childNodes);
+                button.insertAdjacentHTML('beforeend', uiIcon('chart'));
+                button.addEventListener('click', () => {
+                    focusTemperatureSeries(column);
+                    document.getElementById('verlauf').scrollIntoView({ block: 'start' });
+                });
+                label.append(button);
+            });
         }
 
         // A link like /dashboard#verlauf (from the overview): the browser cannot jump there on its

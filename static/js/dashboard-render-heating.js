@@ -530,7 +530,7 @@
                     compressorHeatingNow = compressorHeatingPower * (compressorHeatingNow / 100);
                 }
 
-                const sensor = (label, value) => value ? uiKv(label, isValidNumericValue(value) ? formatValue(value) : '--') : '';
+                const sensor = (label, value, history) => value ? uiKv(label, isValidNumericValue(value) ? formatValue(value) : '--', '', history) : '';
                 const powerOf = (value, unit) => {
                     if (!isValidNumericValue(value)) return '--';
                     if (!value.value) return '--';
@@ -538,21 +538,21 @@
                 };
 
                 let rows = '';
-                rows += kf.compressorPower ? uiKv('Leistung', powerOf(kf.compressorPower, 'W')) : '';
+                rows += kf.compressorPower ? uiKv('Leistung', powerOf(kf.compressorPower, 'W'), '', 'compressor_power') : '';
                 rows += kf.compressorHeatPower ? uiKv('Thermische Leistung', powerOf(kf.compressorHeatPower, 'kW')) : '';
                 rows += kf.compressorHeatPercentPower
                     ? uiKv('Aktuelle thermische Leistung', compressorHeatingNow == -1 ? '--' : formatNum(compressorHeatingNow, 1) + ' kW')
                     : '';
-                rows += sensor('Stromaufnahme', kf.compressorCurrent);
-                rows += sensor('Einlassdruck', kf.compressorPressure);
-                rows += sensor('Öltemperatur', kf.compressorOilTemp);
-                rows += sensor('Motorraumtemperatur', kf.compressorMotorTemp);
-                rows += sensor('Einlasstemperatur', kf.compressorInletTemp);
-                rows += sensor('Auslasstemperatur', kf.compressorOutletTemp);
+                rows += sensor('Stromaufnahme', kf.compressorCurrent, 'compressor_current');
+                rows += sensor('Einlassdruck', kf.compressorPressure, 'compressor_pressure');
+                rows += sensor('Öltemperatur', kf.compressorOilTemp, 'compressor_oil_temp');
+                rows += sensor('Motorraumtemperatur', kf.compressorMotorTemp, 'compressor_motor_temp');
+                rows += sensor('Einlasstemperatur', kf.compressorInletTemp, 'compressor_inlet_temp');
+                rows += sensor('Auslasstemperatur', kf.compressorOutletTemp, 'compressor_outlet_temp');
 
                 let runtime = '';
-                runtime += compressorHours > 0 ? uiKv('Betriebsstunden', `${formatNum(compressorHours, 0)} Std.`) : '';
-                runtime += compressorStarts > 0 ? uiKv('Verdichterstarts', compressorStarts) : '';
+                runtime += compressorHours > 0 ? uiKv('Betriebsstunden', `${formatNum(compressorHours, 0)} Std.`, '', 'compressor_hours') : '';
+                runtime += compressorStarts > 0 ? uiKv('Verdichterstarts', compressorStarts, '', 'compressor_starts') : '';
                 runtime += avgRuntime > 0 ? uiKv('Mittlere Laufzeit', `${formatNum(avgRuntime)} Std.`, 'Betriebsstunden je Start') : '';
                 runtime += cyclesPerDay !== null ? uiKv('Takte im Mittel', `${formatNum(cyclesPerDay, 1)} je Tag`) : '';
 
@@ -1345,7 +1345,7 @@
             let sensors = '';
 
             if (kf.volumetricFlow) {
-                sensors += uiKv('Volumenstrom', `${formatNum(kf.volumetricFlow.value, 0)} ${formatUnit(kf.volumetricFlow.unit) || 'l/h'}`);
+                sensors += uiKv('Volumenstrom', `${formatNum(kf.volumetricFlow.value, 0)} ${formatUnit(kf.volumetricFlow.unit) || 'l/h'}`, '', 'volumetric_flow');
             }
 
             if (kf.pressure) {
@@ -1359,14 +1359,14 @@
                     const hint = `Normal ${formatNum(range.low)}–${formatNum(range.high)}`;
                     sensors += uiKv('Anlagendruck', `<span class="vc-state">${state ? uiLamp(state) : ''}${value} <small>${hint}</small></span>`,
                         `Normalbereich laut Anlage ${formatNum(range.low)} bis ${formatNum(range.high)} bar (Solldruck ${formatNum(range.target)} bar)` +
-                        (range.max !== null ? `, höchstens ${formatNum(range.max)} bar` : ''));
+                        (range.max !== null ? `, höchstens ${formatNum(range.max)} bar` : ''), 'pressure_supply');
                 } else {
-                    sensors += uiKv('Anlagendruck', value);
+                    sensors += uiKv('Anlagendruck', value, '', 'pressure_supply');
                 }
             }
 
             if (kf.pumpInternal) {
-                sensors += uiKv('Interne Pumpe', `${formatNum(kf.pumpInternal.value, 0)} ${formatUnit(kf.pumpInternal.unit) || '%'}`);
+                sensors += uiKv('Interne Pumpe', `${formatNum(kf.pumpInternal.value, 0)} ${formatUnit(kf.pumpInternal.unit) || '%'}`, '', 'internal_pump_current');
             }
 
             // Brine heat pumps; so far only in the schema
@@ -1375,11 +1375,11 @@
             }
 
             if (kf.fan0) {
-                sensors += uiKv('Lüfter 1', `${formatNum(kf.fan0.value, 0)} ${formatUnit(kf.fan0.unit) || '%'}`);
+                sensors += uiKv('Lüfter 1', `${formatNum(kf.fan0.value, 0)} ${formatUnit(kf.fan0.unit) || '%'}`, '', 'fan_0_speed');
             }
 
             if (kf.fan1) {
-                sensors += uiKv('Lüfter 2', `${formatNum(kf.fan1.value, 0)} ${formatUnit(kf.fan1.unit) || '%'}`);
+                sensors += uiKv('Lüfter 2', `${formatNum(kf.fan1.value, 0)} ${formatUnit(kf.fan1.unit) || '%'}`, '', 'fan_1_speed');
             }
 
             // 4/3-Way Valve Position
@@ -1406,7 +1406,7 @@
             }
 
             if (typeof kf.secondaryHeaterTemp?.value === 'number') {
-                sensors += uiKv(secondaryHeaterName(kf) + ' Temperatur', `${formatNum(kf.secondaryHeaterTemp.value)} °C`);
+                sensors += uiKv(secondaryHeaterName(kf) + ' Temperatur', `${formatNum(kf.secondaryHeaterTemp.value)} °C`, '', 'secondary_heat_generator_temperature_current');
             }
 
             // Heating rod: running state only where reported (#306), its approval, counters and energy
@@ -1414,7 +1414,7 @@
             const rodApproval = heatingRodApproval(rod);
             let rodRows = '';
             if (rod.running !== null) {
-                rodRows += uiKv('Zustand', `<span class="vc-state">${uiLamp(rod.running ? 'on' : '')}${rod.running ? 'An' : 'Aus'}</span>`);
+                rodRows += uiKv('Zustand', `<span class="vc-state">${uiLamp(rod.running ? 'on' : '')}${rod.running ? 'An' : 'Aus'}</span>`, '', 'heating_rod_active');
             }
             if (rodApproval) {
                 rodRows += uiKv('Freigegeben', rodApproval, 'Freigabe in der Anlagenkonfiguration' +
