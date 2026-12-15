@@ -525,10 +525,9 @@
 
                 // Vitocal 200 A/S Thermische Leistung
                 let compressorHeatingPower = kf.compressorHeatPower && kf.compressorHeatPower.value !== undefined ? kf.compressorHeatPower.value : -1;
-                let compressorHeatingNow = kf.compressorHeatPercentPower && kf.compressorHeatPercentPower.value !== undefined ? kf.compressorHeatPercentPower.value : -1;
-                if ((compressorHeatingPower != -1) && (compressorHeatingNow != -1)) {
-                    compressorHeatingNow = compressorHeatingPower * (compressorHeatingNow / 100);
-                }
+                // Load in percent times the nominal power; without the nominal power there is no kW value
+                const compressorLoad = kf.compressorHeatPercentPower && kf.compressorHeatPercentPower.value !== undefined ? kf.compressorHeatPercentPower.value : -1;
+                const compressorHeatingNow = compressorHeatingPower != -1 && compressorLoad != -1 ? compressorHeatingPower * (compressorLoad / 100) : -1;
 
                 const sensor = (label, value, history) => value ? uiKv(label, isValidNumericValue(value) ? formatValue(value) : '--', '', history) : '';
                 const powerOf = (value, unit) => {
@@ -543,6 +542,7 @@
                 rows += kf.compressorHeatPercentPower
                     ? uiKv('Aktuelle thermische Leistung', compressorHeatingNow == -1 ? '--' : formatNum(compressorHeatingNow, 1) + ' kW')
                     : '';
+                rows += sensor('Last', kf.compressorHeatPercentPower, 'compressor_load');
                 rows += sensor('Stromaufnahme', kf.compressorCurrent, 'compressor_current');
                 rows += sensor('Einlassdruck', kf.compressorPressure, 'compressor_pressure');
                 rows += sensor('Öltemperatur', kf.compressorOilTemp, 'compressor_oil_temp');
@@ -1379,9 +1379,12 @@
                 sensors += uiKv('Interne Pumpe', `${formatNum(kf.pumpInternal.value, 0)} ${formatUnit(kf.pumpInternal.unit) || '%'}`, '', 'internal_pump_current');
             }
 
-            // Brine heat pumps; so far only in the schema
+            // Primary circuit: the brine pump; an air unit has no such pump, there it is likely the fan (#323)
             if (kf.primaryRotation && isValidNumericValue(kf.primaryRotation)) {
-                sensors += uiKv('Primärkreispumpe', `${formatNum(kf.primaryRotation.value, 0)} ${formatUnit(kf.primaryRotation.unit) || '%'}`);
+                const airUnit = typeof plantSchemaFor === 'function' && typeof plantDeviceSettings === 'function' &&
+                    /air$/.test(plantSchemaFor(kf, plantDeviceSettings()).schema || '');
+                sensors += uiKv(airUnit ? 'Primärkreis' : 'Primärkreispumpe',
+                    `${formatNum(kf.primaryRotation.value, 0)} ${formatUnit(kf.primaryRotation.unit) || '%'}`, '', 'primary_circuit_rotation');
             }
 
             if (kf.fan0) {
@@ -1642,7 +1645,7 @@
             // Only for heat pumps
             if (!kf.evaporatorTemp && !kf.condensorTemp && !kf.inverterTemp) return '';
 
-            const sensor = (label, value) => value && isValidNumericValue(value) ? uiKv(label, formatValue(value)) : '';
+            const sensor = (label, value, history = '') => value && isValidNumericValue(value) ? uiKv(label, formatValue(value), '', history) : '';
 
             let circuit = '';
             circuit += sensor('Verdampfer', kf.evaporatorTemp);
@@ -1652,9 +1655,9 @@
             circuit += sensor('Wechselrichter', kf.inverterTemp);
             // Brine/water heat pumps and expansion valves
             circuit += sensor('Heißgas', kf.hotGasTemp);
-            circuit += sensor('Heißgasdruck', kf.hotGasPressure);
+            circuit += sensor('Heißgasdruck', kf.hotGasPressure, 'hot_gas_pressure');
             circuit += sensor('Sauggas', kf.suctionGasTemp);
-            circuit += sensor('Sauggasdruck', kf.suctionGasPressure);
+            circuit += sensor('Sauggasdruck', kf.suctionGasPressure, 'suction_gas_pressure');
             circuit += sensor('Flüssiggas', kf.liquidGasTemp);
             circuit += sensor('Expansionsventil 1', kf.expansionValve_0);
             circuit += sensor('Expansionsventil 2', kf.expansionValve_1);

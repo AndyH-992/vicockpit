@@ -375,6 +375,13 @@ function renderRefrigerantCircuitVisual(kf, schema) {
     // When defrosting the valve crosses over: the evaporator gets the hot gas, the circuit runs the
     // other way round; the compressor itself always takes in suction gas and gives off hot gas.
     const ref = (normal, reversed) => running ? (defrost ? reversed : normal) : '';
+    // heating.evaporators.0.sensors.temperature.liquid is the evaporation temperature on the 250-A, but other
+    // units (Vitocal 222-S, #323) report the liquid line before the expansion there. Then it is the same value
+    // as liquidGas, which the diagram shows already, or warmer than the suction gas while heating: evaporated
+    // refrigerant only gets warmer on its way to the compressor.
+    const suctionTemp = v.suction ?? v.suctionLine;
+    const evaporationIsLiquidLine = v.evaporation !== null && v.liquidLine !== null && Math.abs(v.evaporation - v.liquidLine) < 0.05;
+    const evaporationTooWarm = running && !defrost && v.evaporation !== null && suctionTemp !== null && v.evaporation > suctionTemp;
     // Vitocal 250-A family (also 250-AH): as in its service menu, no injection but an inner heat exchanger.
     // The liquid goes from the condenser over valve 1 through the exchanger and over valve 2, which expands
     // it, to the evaporator; the suction gas from the four-way valve takes up heat in the exchanger on its
@@ -456,7 +463,9 @@ function renderRefrigerantCircuitVisual(kf, schema) {
 
         ${spot(730, 66, 'Flüssig', amount(v.liquid ?? v.liquidLine, '°C'), { align: 'end', title: 'Flüssigkeitstemperatur nach dem Verflüssiger' })}
         ${v.liquid !== null ? spot(730, 122, 'Flüssiggas', amount(v.liquidLine, '°C'), { align: 'end', title: 'Flüssiggastemperatur' }) : ''}
-        ${spot(254, 140, 'Verdampfung', amount(v.evaporation, '°C'), { title: 'Verdampfungstemperatur (Flüssigkeit im Verdampfer)' })}
+        ${evaporationIsLiquidLine ? '' : evaporationTooWarm
+            ? spot(254, 140, 'Am Verdampfer', amount(v.evaporation, '°C'), { title: 'Temperatur am Verdampfer, Flüssigkeitsseite. Sie liegt über der Sauggastemperatur, ist also nicht die Verdampfungstemperatur' })
+            : spot(254, 140, 'Verdampfung', amount(v.evaporation, '°C'), { title: 'Verdampfungstemperatur (Flüssigkeit im Verdampfer)' })}
         ${spot(254, 232, 'Überhitzung', amount(v.overheat, 'K'), { title: 'Überhitzung am Verdampferaustritt' })}
         ${spot(726, 232, 'Wärme', amount(thermalKW, 'kW', 2), { align: 'end', series: 'thermal_power', title: 'Thermische Leistung, berechnet' })}`;
 
@@ -468,6 +477,8 @@ function renderRefrigerantCircuitVisual(kf, schema) {
         <text class="hz-plant__caption" x="806" y="48">Im Haus</text>` : '';
 
     // --- Heat source: outdoor air with fans, or brine ---
+    // An air unit without single fans may report the primary circuit instead, likely its fan (#323)
+    const primaryFan = v.fan1 === null && v.fan2 === null ? v.primaryPump : null;
     const arrow = (y) => `M104,${y} H184 M176,${y - 6} L184,${y} L176,${y + 6}`;
 
     // Brine: a ground probe (U tube below the ground line), cold brine going down, warmer brine coming up
@@ -483,7 +494,7 @@ function renderRefrigerantCircuitVisual(kf, schema) {
         ${pumpSymbol(150, 340, (v.primaryPump || 0) > 0, 'Solepumpe')}
         ${spot(128, 66, 'Sole ein', amount(v.primarySupply, '°C'), { align: 'middle', series: 'hp_primary_circuit_supply_temp', title: 'Eintrittstemperatur Primärkreis (Sole)' })}
         ${spot(150, 296, 'Sole aus', amount(v.primaryReturn, '°C'), { align: 'middle', series: 'primary_return_temp', title: 'Austrittstemperatur Primärkreis (Sole)' })}
-        ${spot(150, 368, 'Pumpe', amount(v.primaryPump, '%', 0), { align: 'middle', title: 'Drehzahl Primärkreispumpe' })}
+        ${spot(150, 368, 'Pumpe', amount(v.primaryPump, '%', 0), { align: 'middle', series: 'primary_circuit_rotation', title: 'Drehzahl Primärkreispumpe' })}
         ${spot(84, 196, 'Außen', amount(v.outside, '°C'), { series: 'outside_temp', title: 'Außentemperatur' })}
     ` : `
         ${zone('Außenluft')}
@@ -492,7 +503,10 @@ function renderRefrigerantCircuitVisual(kf, schema) {
         ${v.fan2 !== null ? fanSymbol(64, 292, v.fan2, 'Lüfter 2') : ''}
         ${spot(64, 214, 'Lüfter 1', amount(v.fan1, '%', 0), { align: 'middle', series: 'fan_0_speed', title: 'Drehzahl Lüfter 1' })}
         ${spot(64, 336, 'Lüfter 2', amount(v.fan2, '%', 0), { align: 'middle', series: 'fan_1_speed', title: 'Drehzahl Lüfter 2' })}
-        <path class="hz-plant__air${(v.fan1 || 0) > 0 || (v.fan2 || 0) > 0 ? ' is-running' : ''}" d="${arrow(170)} ${arrow(292)}"/>
+        ${primaryFan !== null ? fanSymbol(64, 231, primaryFan, 'Primärkreis, vermutlich der Lüfter') : ''}
+        ${spot(64, 275, 'Primärkreis', amount(primaryFan, '%', 0), { align: 'middle', series: 'primary_circuit_rotation',
+            title: 'Drehzahl Primärkreis (heating.primaryCircuit.sensors.rotation), bei einer Luft-Wärmepumpe vermutlich der Lüfter' })}
+        <path class="hz-plant__air${(v.fan1 || 0) > 0 || (v.fan2 || 0) > 0 || (primaryFan || 0) > 0 ? ' is-running' : ''}" d="${arrow(170)} ${arrow(292)}"/>
         ${spot(144, 223, 'Lufteintritt', amount(v.primarySupply, '°C'), { align: 'middle', series: 'hp_primary_circuit_supply_temp', title: 'Temperatur der Luft am Verdampfer' })}`;
 
     // --- Water side: supply (over the gas boiler of a hybrid or the heater) to buffer and hot water store,

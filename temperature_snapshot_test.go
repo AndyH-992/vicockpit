@@ -34,6 +34,11 @@ func TestSnapshotPumpPowerAndSetpoints(t *testing.T) {
 		{Feature: "heating.secondaryHeatGenerator.temperature.current", Properties: value(55.5)},
 		{Feature: "heating.primaryCircuit.fans.0.current", Properties: value(60.0)},
 		{Feature: "heating.primaryCircuit.fans.1.current", Properties: value(65.0)},
+		// Vitocal 222-S (#323)
+		{Feature: "heating.sensors.pressure.hotGas", Properties: value(27.6)},
+		{Feature: "heating.sensors.pressure.suctionGas", Properties: value(8.4)},
+		{Feature: "heating.compressors.0.sensors.power", Properties: value(27.0)},
+		{Feature: "heating.primaryCircuit.sensors.rotation", Properties: value(73.0)},
 	}, "inst", "gw", "0")
 	snapshot := extractTemperatureSnapshot(features, "inst", "gw", "0", &Account{ID: "a", Name: "A"})
 	if snapshot == nil {
@@ -63,6 +68,10 @@ func TestSnapshotPumpPowerAndSetpoints(t *testing.T) {
 	check("secondary_heat_generator_temperature_current", s.SecondaryHeatGeneratorTemperatureCurrent, 55.5)
 	check("fan_0_speed", s.Fan0Speed, 60)
 	check("fan_1_speed", s.Fan1Speed, 65)
+	check("hot_gas_pressure", s.HotGasPressure, 27.6)
+	check("suction_gas_pressure", s.SuctionGasPressure, 8.4)
+	check("compressor_load", s.CompressorLoad, 27)
+	check("primary_circuit_rotation", s.PrimaryCircuitRotation, 73)
 	if s.HeatingCircuit1SupplyTempTarget != nil {
 		t.Errorf("circuit 1 without value must stay nil, got %v", *s.HeatingCircuit1SupplyTempTarget)
 	}

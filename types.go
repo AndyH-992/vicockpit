@@ -402,6 +402,14 @@ type TemperatureSnapshot struct {
 	Fan0Speed *float64 `json:"fan_0_speed,omitempty"`
 	Fan1Speed *float64 `json:"fan_1_speed,omitempty"`
 
+	// Refrigerant circuit of units that report it apart from the compressor (#323): high and suction pressure
+	// in bar (heating.sensors.pressure.hotGas/.suctionGas), compressor load in % (heating.compressors.0.sensors.power),
+	// primary circuit in % (heating.primaryCircuit.sensors.rotation: brine pump, on air units without fans.N likely the fan)
+	HotGasPressure         *float64 `json:"hot_gas_pressure,omitempty"`
+	SuctionGasPressure     *float64 `json:"suction_gas_pressure,omitempty"`
+	CompressorLoad         *float64 `json:"compressor_load,omitempty"`
+	PrimaryCircuitRotation *float64 `json:"primary_circuit_rotation,omitempty"`
+
 	// Grid operator control (§14a EnWG) and locks: 1/0, power limit in W (device.power.*, *.lock)
 	GridLimited     *float64 `json:"grid_limited,omitempty"`
 	GridPowerLimit  *float64 `json:"grid_power_limit,omitempty"`

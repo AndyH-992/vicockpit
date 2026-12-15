@@ -717,6 +717,15 @@ func extractFeatureIntoSnapshot(feature Feature, snapshot *TemperatureSnapshot, 
 		snapshot.SecondaryHeatGeneratorStatus = getStringValue(feature.Properties)
 	case "heating.secondaryHeatGenerator.temperature.current":
 		snapshot.SecondaryHeatGeneratorTemperatureCurrent = getFloatValue(feature.Properties)
+	// Refrigerant circuit apart from the compressor sensors, compressor load and primary circuit (#323)
+	case "heating.sensors.pressure.hotGas":
+		snapshot.HotGasPressure = getFloatValue(feature.Properties)
+	case "heating.sensors.pressure.suctionGas":
+		snapshot.SuctionGasPressure = getFloatValue(feature.Properties)
+	case "heating.compressors.0.sensors.power":
+		snapshot.CompressorLoad = getFloatValue(feature.Properties)
+	case "heating.primaryCircuit.sensors.rotation":
+		snapshot.PrimaryCircuitRotation = getFloatValue(feature.Properties)
 	case "heating.secondaryHeatGenerator.valves.threeWay":
 		if props, ok := feature.Properties["current"].(map[string]interface{}); ok {
 			snapshot.SecondaryHeatGeneratorMixer = getFloatValue(props)

@@ -151,6 +151,10 @@ const CHART_FIELDS = {
     'compressor_hours': { label: 'Betriebsstunden', name: 'Betriebsstunden', axis: 2, color: 1, dash: 'dashdotdot' },
     'compressor_starts': { label: 'Anzahl Starts', name: 'Starts', axis: 2, color: 6, dash: 'dashdotdot' },
     'compressor_power': { label: 'Leistungsaufnahme', name: 'Leistung', axis: 2, color: 1, dash: 'longdash' },
+    // Units that report the refrigerant pressures apart from the compressor, and its load in percent (#323)
+    'hot_gas_pressure': { label: 'Hochdruck (bar)', name: 'Hochdruck', axis: 3, color: 1, dash: 'longdash', unit: 'bar' },
+    'suction_gas_pressure': { label: 'Saugdruck (bar)', name: 'Saugdruck', axis: 3, color: 3, dash: 'longdash', unit: 'bar' },
+    'compressor_load': { label: 'Verdichterlast (%)', name: 'Last %', axis: 0, color: 5, dash: 'dashed', unit: '%' },
 
     // Pumps, fans and valve
     'circulation_pump_active': { label: () => getCirculationPumpLabel(0), name: () => getCirculationPumpLabel(0), axis: 1, color: 1, step: true },
@@ -164,6 +168,8 @@ const CHART_FIELDS = {
     'internal_pump_current': { label: 'Interne Pumpe Leistung ist (%)', name: 'Int. Pumpe ist %', axis: 0, color: 4, dash: 'longdash', unit: '%' },
     'fan_0_speed': { label: 'Lüfter 1 (%)', name: 'Lüfter 1 %', axis: 0, color: 4, dash: 'dashdotdot', unit: '%' },
     'fan_1_speed': { label: 'Lüfter 2 (%)', name: 'Lüfter 2 %', axis: 0, color: 2, dash: 'dashdot', unit: '%' },
+    // Brine pump, on air units without single fans likely the fan
+    'primary_circuit_rotation': { label: 'Primärkreis (%)', name: 'Primärkreis %', axis: 0, color: 4, dash: 'dashed', unit: '%' },
     'four_way_valve_target': { label: '4-Wege-Ventil soll', name: 'V soll', axis: 0, color: 6, dash: 'longdash' },
     'four_way_valve_current': { label: '4-Wege-Ventil ist', name: 'V ist', axis: 0, color: 6, dash: 'dashdot' },
 
@@ -209,8 +215,10 @@ const CHART_CATEGORIES = {
                'heating_circuit_2_delta_t', 'heating_circuit_3_delta_t',
                'primary_supply_temp', 'secondary_supply_temp', 'primary_return_temp', 'secondary_return_temp'],
     'Kompressor': ['compressor_active', 'compressor_speed', 'compressor_speed_setpoint', 'compressor_current', 'compressor_pressure',
+                  'hot_gas_pressure', 'suction_gas_pressure',
                   'compressor_oil_temp', 'compressor_motor_temp', 'compressor_inlet_temp', 'compressor_outlet_temp',
-                  'compressor_hours', 'compressor_starts', 'compressor_power', 'fan_0_speed', 'fan_1_speed'],
+                  'compressor_hours', 'compressor_starts', 'compressor_power', 'compressor_load',
+                  'fan_0_speed', 'fan_1_speed', 'primary_circuit_rotation'],
     'Info': ['circulation_pump_active', 'heating_circuit_1_pump_active', 'heating_circuit_2_pump_active',
              'heating_circuit_3_pump_active', 'dhw_pump_active', 'internal_pump_active',
              'internal_pump_target', 'internal_pump_current',

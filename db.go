@@ -781,6 +781,23 @@ func runSchemaMigrations() error {
 		log.Println("Migration 15 completed: Added secondary_heat_generator_mixer, burner_starts, burner_hours")
 	}
 
+	// Migration 16: Refrigerant pressures, compressor load and primary circuit (#323)
+	if !migrationApplied("add_refrigerant_pressures_load") {
+		log.Println("Running migration 16: Adding refrigerant pressure, compressor load and primary circuit fields")
+		for _, colName := range []string{"hot_gas_pressure", "suction_gas_pressure", "compressor_load", "primary_circuit_rotation"} {
+			if !columnExists("temperature_snapshots", colName) {
+				_, err := eventDB.Exec(fmt.Sprintf("ALTER TABLE temperature_snapshots ADD COLUMN %s REAL", colName))
+				if err != nil {
+					return fmt.Errorf("migration 16 failed (%s): %v", colName, err)
+				}
+			}
+		}
+		if err := recordMigration(16, "add_refrigerant_pressures_load", "Add high and suction pressure, compressor load and primary circuit rotation"); err != nil {
+			return fmt.Errorf("failed to record migration 16: %v", err)
+		}
+		log.Println("Migration 16 completed: Added hot_gas_pressure, suction_gas_pressure, compressor_load, primary_circuit_rotation")
+	}
+
 	return nil
 }
 
@@ -1172,9 +1189,10 @@ func SaveTemperatureSnapshot(snapshot *TemperatureSnapshot) error {
 			heating_circuit_0_supply_temp_target, heating_circuit_1_supply_temp_target, heating_circuit_2_supply_temp_target, heating_circuit_3_supply_temp_target,
 			secondary_heat_generator_temperature_current, fan_0_speed, fan_1_speed,
 			grid_limited, grid_power_limit, external_lock, malfunction_lock, heating_rod_active, heating_rod_starts, heating_rod_hours, burner_fault_stops, pressure_peaks,
-			secondary_heat_generator_mixer, burner_starts, burner_hours
+			secondary_heat_generator_mixer, burner_starts, burner_hours,
+			hot_gas_pressure, suction_gas_pressure, compressor_load, primary_circuit_rotation
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-			?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`
 
 	_, err := eventDB.Exec(insertSQL,
@@ -1256,6 +1274,10 @@ func SaveTemperatureSnapshot(snapshot *TemperatureSnapshot) error {
 		snapshot.SecondaryHeatGeneratorMixer,
 		snapshot.BurnerStarts,
 		snapshot.BurnerHours,
+		snapshot.HotGasPressure,
+		snapshot.SuctionGasPressure,
+		snapshot.CompressorLoad,
+		snapshot.PrimaryCircuitRotation,
 	)
 
 	if err != nil {
@@ -1295,7 +1317,8 @@ func GetTemperatureSnapshots(installationID, gatewayID, deviceID string, startTi
 			heating_circuit_0_supply_temp_target, heating_circuit_1_supply_temp_target, heating_circuit_2_supply_temp_target, heating_circuit_3_supply_temp_target,
 			secondary_heat_generator_temperature_current, fan_0_speed, fan_1_speed,
 			grid_limited, grid_power_limit, external_lock, malfunction_lock, heating_rod_active, heating_rod_starts, heating_rod_hours, burner_fault_stops, pressure_peaks,
-			secondary_heat_generator_mixer, burner_starts, burner_hours
+			secondary_heat_generator_mixer, burner_starts, burner_hours,
+			hot_gas_pressure, suction_gas_pressure, compressor_load, primary_circuit_rotation
 		FROM temperature_snapshots
 		WHERE installation_id = ? AND timestamp >= ? AND timestamp <= ?
 	`
@@ -1411,6 +1434,10 @@ func GetTemperatureSnapshots(installationID, gatewayID, deviceID string, startTi
 			&snapshot.SecondaryHeatGeneratorMixer,
 			&snapshot.BurnerStarts,
 			&snapshot.BurnerHours,
+			&snapshot.HotGasPressure,
+			&snapshot.SuctionGasPressure,
+			&snapshot.CompressorLoad,
+			&snapshot.PrimaryCircuitRotation,
 		)
 
 		if err != nil {
