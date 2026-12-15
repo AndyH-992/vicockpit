@@ -503,6 +503,19 @@ function renderRefrigerantCircuitVisual(kf, schema) {
     const ownBufferSize = raw('heating.configuration.bufferCylinderSize', 'value');
     const bufferSize = ownBufferSize > 0 ? ownBufferSize : (partner && partner.bufferSize > 0 ? partner.bufferSize : null);
     const dhwNote = dhwCharging ? 'lädt' : (dhwOff ? 'aus' : (dhwCold ? 'kalt' : ''));
+    // 4/3-way valve (W17 in Viessmann scheme 4742690) at the branch to heating circuit and hot water. Drawn
+    // only where the device reports it: others may switch with a 3-way valve or charge with a pump of its own.
+    const valveWays = {
+        climateCircuitOne: 'Heiz-/Kühlkreis 1', heating: 'Heizen', cooling: 'Kühlen',
+        domesticHotWater: 'Warmwasser', climateCircuitTwoDefrostDomesticHotWater: 'Warmwasser',
+        climatCircuitTwoDefrost: 'Integrierter Pufferspeicher (Abtauen)', defrost: 'Abtauen',
+        standby: 'Standby', off: 'Aus',
+    };
+    const dhwValve = dhwExists && valve !== null ? `
+        <g class="hz-plant__switch${waterFlowing ? ' is-on' : ''}">
+            <title>4/3-Wege-Ventil: ${valveWays[valve] || valve}</title>
+            <path class="hz-plant__part" d="M${bufferX - 12},92 L${bufferX - 12},108 L${bufferX},100 Z M${bufferX + 12},92 L${bufferX + 12},108 L${bufferX},100 Z M${bufferX - 8},112 L${bufferX + 8},112 L${bufferX},100 Z"/>
+        </g>` : '';
 
     const gasState = gasActive
         ? (gasModulation !== null && gasModulation > 0 ? amount(gasModulation, '%', 0) : 'an')
@@ -564,6 +577,7 @@ function renderRefrigerantCircuitVisual(kf, schema) {
         ${dhwExists ? pipe(`M${bufferX},100 H${dhwX} V160`, toDhw ? supply : '', toDhw) : ''}
         ${pipe(`M${bufferX},290 V340`, toBuffer ? back : '', toBuffer)}
         ${dhwExists ? pipe(`M${dhwX},290 V340 H${bufferX}`, toDhw ? back : '', toDhw) : ''}
+        ${dhwValve}
         ${pipe(`M${bufferX},340 H780`, back, waterFlowing)}
         ${pumpSymbol(850, 340, pumpOn, 'Interne Pumpe')}
         ${hasBuffer
