@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -246,32 +248,15 @@ func temperatureLoggingJob() {
 						goto cleanup
 					}
 
-					// Fetch all features for this device
-					features, err := fetchFeaturesForDeviceWithTracking(installationID, gateway.Serial, device.DeviceID, token.AccessToken)
+					saved, err := takeRecordingSnapshot(installationID, gateway.Serial, device.DeviceID, token.AccessToken, account, settings.SampleInterval)
 					if err != nil {
-						log.Printf("Error fetching features for device %s: %v", device.DeviceID, err)
+						log.Printf("Snapshot for installation %s, device %s: %v", installationID, device.DeviceID, err)
 						continue
 					}
-
-					// Extract temperature snapshot from features
-					snapshot := extractTemperatureSnapshot(features, installationID, gateway.Serial, device.DeviceID, account)
-					if snapshot == nil {
-						log.Printf("No data extracted for installation %s", installationID)
-						continue
+					if saved {
+						snapshotCount++
+						log.Printf("Saved temperature snapshot for installation %s, device %s (account: %s)", installationID, device.DeviceID, account.Name)
 					}
-
-					// Set the sample interval for this snapshot
-					snapshot.SampleInterval = settings.SampleInterval
-
-					// Save to database
-					err = SaveTemperatureSnapshot(snapshot)
-					if err != nil {
-						log.Printf("Error saving temperature snapshot: %v", err)
-						continue
-					}
-
-					snapshotCount++
-					log.Printf("Saved temperature snapshot for installation %s, device %s (account: %s)", installationID, device.DeviceID, account.Name)
 				}
 			}
 		}
@@ -292,6 +277,65 @@ cleanup:
 	usage10min, usage24hr := getAPIUsage()
 	log.Printf("Temperature logging job completed. Snapshots saved: %d, Total: %d, API usage: %d/10min, %d/24hr",
 		snapshotCount, totalCount, usage10min, usage24hr)
+}
+
+// snapshotSlot lets only one snapshot be taken at a time, so the recording job and requestSnapshot() of a script
+// running at the same moment do not both fetch the features and both save a snapshot. A channel instead of a
+// mutex, so that waiting for it can give up: the request to Viessmann has no timeout of its own.
+var snapshotSlot = make(chan struct{}, 1)
+
+const snapshotSlotWait = time.Minute
+
+// lockSnapshot waits for the snapshot slot at most snapshotSlotWait or until ctx ends; false if it did not get it
+func lockSnapshot(ctx context.Context) bool {
+	timer := time.NewTimer(snapshotSlotWait)
+	defer timer.Stop()
+	select {
+	case snapshotSlot <- struct{}{}:
+		return true
+	case <-ctx.Done():
+	case <-timer.C:
+	}
+	return false
+}
+
+func unlockSnapshot() { <-snapshotSlot }
+
+// snapshotInterval is the time in minutes a snapshot stands for: since the previous snapshot of the device, at
+// least 1, at most the regular interval of the recording. Consumption is power times this time, so a snapshot
+// after one that a script requested must not count the full interval again.
+func snapshotInterval(last, now time.Time, regular int) int {
+	if last.IsZero() {
+		return regular
+	}
+	m := int(math.Round(now.Sub(last).Minutes()))
+	return max(1, min(m, regular))
+}
+
+// takeRecordingSnapshot takes the regular snapshot of a device. It is skipped (false, nil) if there is one of
+// less than a minute ago, e.g. requested by a script.
+func takeRecordingSnapshot(installationID, gatewayID, deviceID, accessToken string, account *Account, regular int) (bool, error) {
+	if !lockSnapshot(context.Background()) {
+		return false, fmt.Errorf("another snapshot is still running")
+	}
+	defer unlockSnapshot()
+	last := lastSnapshotTime(eventDB, installationID, gatewayID, deviceID)
+	if !last.IsZero() && time.Since(last) < scriptSnapshotMinGap {
+		return false, nil
+	}
+	features, err := fetchFeaturesForDeviceWithTracking(installationID, gatewayID, deviceID, accessToken)
+	if err != nil {
+		return false, fmt.Errorf("fetching features: %w", err)
+	}
+	snapshot := extractTemperatureSnapshot(features, installationID, gatewayID, deviceID, account)
+	if snapshot == nil {
+		return false, fmt.Errorf("no data extracted")
+	}
+	snapshot.SampleInterval = snapshotInterval(last, time.Now(), regular)
+	if err := SaveTemperatureSnapshot(snapshot); err != nil {
+		return false, fmt.Errorf("saving: %w", err)
+	}
+	return true, nil
 }
 
 // fetchFeaturesForDeviceWithTracking wraps fetchFeaturesWithCustomCache with API call tracking

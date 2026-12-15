@@ -310,6 +310,11 @@ func (rc *scriptRun) requestSnapshot(args []any) (any, error) {
 		a.Status, a.Detail = "error", "Haus ohne Viessmann-Gerät"
 		return false, errNoViessmannDevice
 	}
+	if !lockSnapshot(rc.ctx) { // The recording job may be taking one at the same moment
+		a.Status, a.Detail = "error", "eine andere Aufnahme läuft noch"
+		return false, nil
+	}
+	defer unlockSnapshot()
 	last := lastSnapshotTime(eventDB, d.InstallationID, d.GatewaySerial, d.DeviceID)
 	if !last.IsZero() && rc.now.Sub(last) < scriptSnapshotMinGap {
 		a.Status, a.Detail = "recently-done", fmt.Sprintf("letzte Aufnahme vor %s", rc.now.Sub(last).Round(time.Second))
@@ -344,16 +349,7 @@ func (rc *scriptRun) requestSnapshot(args []any) (any, error) {
 		a.Status, a.Detail = "error", "keine Werte"
 		return false, nil
 	}
-	// Minutes since the previous snapshot, as far as the regular interval
-	interval := settings.SampleInterval
-	if !last.IsZero() {
-		if m := int(math.Round(rc.now.Sub(last).Minutes())); m >= 1 && m < interval {
-			interval = m
-		} else if m < 1 {
-			interval = 1
-		}
-	}
-	snapshot.SampleInterval = interval
+	snapshot.SampleInterval = snapshotInterval(last, rc.now, settings.SampleInterval)
 	if err := SaveTemperatureSnapshot(snapshot); err != nil {
 		a.Status, a.Detail = "error", err.Error()
 		return false, err

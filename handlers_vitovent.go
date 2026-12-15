@@ -664,7 +664,7 @@ func vitoventOperatingModeHandler(w http.ResponseWriter, r *http.Request) {
 	httpReq.Header.Set("Content-Type", "application/json")
 
 	// Execute request
-	client := &http.Client{}
+	client := viessmannHTTPClient
 	resp, err := client.Do(httpReq)
 	if err != nil {
 		w.Header().Set("Content-Type", "application/json")
@@ -791,7 +791,7 @@ func vitoventQuickModeHandler(w http.ResponseWriter, r *http.Request) {
 	httpReq.Header.Set("Content-Type", "application/json")
 
 	// Execute request
-	client := &http.Client{}
+	client := viessmannHTTPClient
 	resp, err := client.Do(httpReq)
 	if err != nil {
 		w.Header().Set("Content-Type", "application/json")

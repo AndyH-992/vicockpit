@@ -339,3 +339,25 @@ func TestScriptRunNews(t *testing.T) {
 		t.Fatalf("heartbeat: %d runs, want 8", got)
 	}
 }
+
+// A snapshot stands for the time since the previous one, so a regular snapshot after one requested by a script
+// does not count the full interval again (consumption = power × interval)
+func TestSnapshotInterval(t *testing.T) {
+	now := time.Date(2026, 12, 15, 7, 50, 0, 0, time.UTC)
+	for _, tt := range []struct {
+		last time.Time
+		want int
+	}{
+		{time.Time{}, 10},                // first snapshot
+		{now.Add(-10 * time.Minute), 10}, // regular
+		{now.Add(-3 * time.Minute), 3},   // after a snapshot of a script
+		{now.Add(-150 * time.Second), 3}, // rounded
+		{now.Add(-20 * time.Second), 1},  // at least a minute
+		{now.Add(-95 * time.Minute), 10}, // after a gap at most the regular interval
+		{now.Add(-10*time.Minute - 25*time.Second), 10},
+	} {
+		if got := snapshotInterval(tt.last, now, 10); got != tt.want {
+			t.Errorf("snapshotInterval(%v before) = %d, want %d", now.Sub(tt.last), got, tt.want)
+		}
+	}
+}

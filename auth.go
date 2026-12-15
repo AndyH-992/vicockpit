@@ -36,7 +36,7 @@ func testCredentials(creds *Credentials) error {
 	}
 	req.Header.Set("Authorization", "Bearer "+tokenResp.AccessToken)
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := viessmannHTTPClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("failed to verify token: %w", err)
 	}
@@ -189,7 +189,7 @@ func fetchInstallationIDsForAccount(accessToken string) ([]string, map[string]*I
 
 		req.Header.Set("Authorization", "Bearer "+accessToken)
 
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := viessmannHTTPClient.Do(req)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -391,7 +391,7 @@ func fetchInstallationIDs() error {
 
 		req.Header.Set("Authorization", "Bearer "+accessToken)
 
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := viessmannHTTPClient.Do(req)
 		if err != nil {
 			return err
 		}

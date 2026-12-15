@@ -68,6 +68,7 @@ func AuthenticateWithViCare(username, password, clientID string) (*TokenResponse
 	req.SetBasicAuth(username, password)
 
 	client := &http.Client{
+		Timeout: viessmannHTTPTimeout,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			return http.ErrUseLastResponse // Don't follow redirects
 		},
@@ -117,7 +118,7 @@ func AuthenticateWithViCare(username, password, clientID string) (*TokenResponse
 
 	tokenReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
-	tokenResp, err := http.DefaultClient.Do(tokenReq)
+	tokenResp, err := viessmannHTTPClient.Do(tokenReq)
 	if err != nil {
 		return nil, fmt.Errorf("token request failed: %w", err)
 	}
@@ -160,7 +161,7 @@ func AuthenticateWithPasswordGrant(username, password, clientID, clientSecret st
 
 	tokenReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
-	tokenResp, err := http.DefaultClient.Do(tokenReq)
+	tokenResp, err := viessmannHTTPClient.Do(tokenReq)
 	if err != nil {
 		return nil, fmt.Errorf("token request failed: %w", err)
 	}

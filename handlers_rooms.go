@@ -504,7 +504,7 @@ func setRoomTemperatureHandler(w http.ResponseWriter, r *http.Request) {
 	apiReq.Header.Set("Authorization", "Bearer "+token.AccessToken)
 	apiReq.Header.Set("Content-Type", "application/json")
 
-	resp, err := http.DefaultClient.Do(apiReq)
+	resp, err := viessmannHTTPClient.Do(apiReq)
 	if err != nil {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]interface{}{

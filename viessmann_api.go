@@ -20,6 +20,12 @@ var (
 )
 
 // fetchEvents fetches events from all active accounts with cursor-based pagination
+// viessmannHTTPTimeout limits every request to Viessmann (API and login). Without it a request that hangs would
+// block the recording job, scripts with requestSnapshot() and pages for good.
+const viessmannHTTPTimeout = 30 * time.Second
+
+var viessmannHTTPClient = &http.Client{Timeout: viessmannHTTPTimeout}
+
 func fetchEvents(daysBack int) ([]Event, error) {
 	fetchMutex.Lock()
 	defer fetchMutex.Unlock()
@@ -135,7 +141,7 @@ func fetchEventsForInstallationInternal(installationID, accessToken string, acco
 
 		req.Header.Set("Authorization", "Bearer "+accessToken)
 
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := viessmannHTTPClient.Do(req)
 		if err != nil {
 			return allEvents, fmt.Errorf("request failed: %w", err)
 		}
@@ -250,7 +256,7 @@ func fetchFeaturesForDevice(installationID, gatewayID, deviceID, accessToken str
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 	req.Header.Set("Accept", "application/json")
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := viessmannHTTPClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("request failed: %w", err)
 	}
@@ -466,7 +472,7 @@ func fetchGatewayIDForInstallation(installationID, accessToken string) (string, 
 
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := viessmannHTTPClient.Do(req)
 	if err != nil {
 		return "", err
 	}
@@ -538,7 +544,7 @@ func executeAPIRequest(method, url, accessToken string, requestBody map[string]i
 
 	log.Printf("Executing %s request to: %s\n", method, url)
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := viessmannHTTPClient.Do(req)
 	if err != nil {
 		return 0, nil, fmt.Errorf("request failed: %w", err)
 	}
