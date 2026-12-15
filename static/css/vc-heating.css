@@ -138,6 +138,9 @@
     stroke-width: 1;
 }
 
+/* Outdoor unit of a monoblock, behind the field of the outdoor air: lighter, so that one stays apart */
+.hz-plant__zone--unit { fill-opacity: 0.55; }
+
 .hz-plant__ground {
     fill: none;
     stroke: var(--color-border);

@@ -38,6 +38,12 @@ function plantVariant() {
     return typeof variant === 'string' ? variant : null;
 }
 
+// Monoblock (Vitocal xxx-A): the whole refrigerant circuit sits in the outdoor unit. Split units (-S)
+// have the condenser in the house, brine and water units (-G, -W) stand inside altogether.
+function plantMonoblock() {
+    return /^Vitocal\s*\d{3}[-_\s]?A/i.test(plantVariant() || '');
+}
+
 // Diagram type from the data. The model name says it where known: Vitocal xxx-A (monoblock) and -S
 // (split) take outdoor air, -G brine and -W ground water. Otherwise a heat pump with fans is fed by
 // outdoor air, one without fans but with a brine return sensor by brine; hybrid if a gas boiler
@@ -413,7 +419,11 @@ function renderRefrigerantCircuitVisual(kf, schema) {
         ` : ''}
         ${brine ? plates(200, 80, 40, 280) : finnedCoil(200, 80, 40, 280, ref('cold', 'hot'), running, defrost)}
         ${caption(220, 'Verdampfer')}
-        ${plates(740, 80, 40, 280)}
+        <g><title>${running && defrost
+            ? 'Verflüssiger (Plattenwärmeübertrager), beim Abtauen umgekehrt: das Kältemittel nimmt hier Wärme aus dem Heizwasser auf'
+            : 'Verflüssiger (Plattenwärmeübertrager): das Kältemittel gibt hier seine Wärme ans Heizwasser ab und wird dabei flüssig'}</title>
+            ${plates(740, 80, 40, 280)}
+        </g>
         ${caption(760, 'Verflüssiger')}
         <g class="hz-plant__compressor${running ? ' is-running' : ''}">
             <title>Verdichter ${running ? 'läuft' : 'steht'}</title>
@@ -449,6 +459,13 @@ function renderRefrigerantCircuitVisual(kf, schema) {
         ${spot(254, 140, 'Verdampfung', amount(v.evaporation, '°C'), { title: 'Verdampfungstemperatur (Flüssigkeit im Verdampfer)' })}
         ${spot(254, 232, 'Überhitzung', amount(v.overheat, 'K'), { title: 'Überhitzung am Verdampferaustritt' })}
         ${spot(726, 232, 'Wärme', amount(thermalKW, 'kW', 2), { align: 'end', series: 'thermal_power', title: 'Thermische Leistung, berechnet' })}`;
+
+    // Monoblock: a field behind fans, evaporator and the whole refrigerant circuit up to the condenser
+    // marks the outdoor unit; the water side right of it is in the house
+    const outdoorUnit = !brine && plantMonoblock() ? `
+        <rect class="hz-plant__zone hz-plant__zone--unit" x="4" y="28" width="784" height="384" rx="14"/>
+        <text class="hz-plant__caption" x="772" y="48" text-anchor="end"><title>Außeneinheit (Monoblock): der ganze Kältekreis von den Lüftern bis zum Verflüssiger</title>Außeneinheit</text>
+        <text class="hz-plant__caption" x="806" y="48">Im Haus</text>` : '';
 
     // --- Heat source: outdoor air with fans, or brine ---
     const arrow = (y) => `M104,${y} H184 M176,${y - 6} L184,${y} L176,${y + 6}`;
@@ -603,7 +620,7 @@ function renderRefrigerantCircuitVisual(kf, schema) {
         (hybrid ? ', Gas-Brennwertgerät ' + (gasActive ? 'heizt' : 'aus') : '') +
         (dhwCharging ? ', Warmwasser wird erwärmt' : '');
 
-    return frame(1040 + wx, label, source + refrigerant + water, [
+    return frame(1040 + wx, label, outdoorUnit + source + refrigerant + water, [
         key('hot', 'Heißgas, Vorlauf'),
         key('warm', 'Flüssigkeit, Rücklauf'),
         key('cold', brine ? 'Verdampfung, Sole aus' : 'Verdampfung'),
