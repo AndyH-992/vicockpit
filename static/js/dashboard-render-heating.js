@@ -588,8 +588,8 @@
                 const starts = rawFeatureProperty('heating.burners.0.statistics', 'starts');
 
                 let runtime = '';
-                runtime += typeof hours === 'number' && hours > 0 ? uiKv('Betriebsstunden', `${formatNum(hours, 0)} Std.`) : '';
-                runtime += typeof starts === 'number' && starts > 0 ? uiKv('Brennerstarts', starts) : '';
+                runtime += typeof hours === 'number' && hours > 0 ? uiKv('Betriebsstunden', `${formatNum(hours, 0)} Std.`, '', 'burner_hours') : '';
+                runtime += typeof starts === 'number' && starts > 0 ? uiKv('Brennerstarts', starts, '', 'burner_starts') : '';
                 runtime += hours > 0 && starts > 0 ? uiKv('Mittlere Laufzeit', `${formatNum(hours / starts)} Std.`, 'Betriebsstunden je Start') : '';
 
                 cards += uiCard('Brenner', `

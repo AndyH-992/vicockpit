@@ -134,6 +134,10 @@ func TestSnapshotGridRodBurnerDiagnosis(t *testing.T) {
 			"overall": prop("boolean", false), "level1": prop("boolean", true)}},
 		{Feature: "heating.heatingRod.statistics", Properties: map[string]any{
 			"starts": prop("number", 47.0), "hours": prop("number", 12.0)}},
+		{Feature: "heating.secondaryHeatGenerator.valves.threeWay", Properties: map[string]any{
+			"current": prop("number", 35.0), "target": prop("number", 40.0)}},
+		{Feature: "heating.burners.0.statistics", Properties: map[string]any{
+			"starts": prop("number", 1520.0), "hours": prop("number", 318.0)}},
 		{Feature: "device.timeseries.burner.stops", Properties: map[string]any{
 			"normalStopAllStops": prop("number", 196.0), "timeAllStops": prop("number", 29347.0),
 			"flameLossDuringOperationAllStops": prop("number", 2.0), "noIgnitionAtStartAllStops": prop("number", 1.0),
@@ -160,6 +164,9 @@ func TestSnapshotGridRodBurnerDiagnosis(t *testing.T) {
 	check("heating_rod_hours", r.HeatingRodHours, 12)
 	check("burner_fault_stops", r.BurnerFaultStops, 6)
 	check("pressure_peaks", r.PressurePeaks, 35)
+	check("secondary_heat_generator_mixer", r.SecondaryHeatGeneratorMixer, 35)
+	check("burner_starts", r.BurnerStarts, 1520)
+	check("burner_hours", r.BurnerHours, 318)
 
 	// Not limited (values of the Vitocal 250-A), rod only present (#306): no running state, it stays unknown
 	s = extract([]Feature{
@@ -172,9 +179,10 @@ func TestSnapshotGridRodBurnerDiagnosis(t *testing.T) {
 	check("grid_limited off", s.GridLimited, 0)
 	check("grid_power_limit off", s.GridPowerLimit, 4870)
 	check("heating_rod_active from power 0", s.HeatingRodActive, 0)
-	if s.ExternalLock != nil || s.BurnerFaultStops != nil || s.PressurePeaks != nil || s.HeatingRodStarts != nil {
-		t.Errorf("values without features must stay nil: lock %v, faults %v, peaks %v, starts %v",
-			s.ExternalLock, s.BurnerFaultStops, s.PressurePeaks, s.HeatingRodStarts)
+	if s.ExternalLock != nil || s.BurnerFaultStops != nil || s.PressurePeaks != nil || s.HeatingRodStarts != nil ||
+		s.SecondaryHeatGeneratorMixer != nil || s.BurnerStarts != nil {
+		t.Errorf("values without features must stay nil: lock %v, faults %v, peaks %v, starts %v, mixer %v, burner %v",
+			s.ExternalLock, s.BurnerFaultStops, s.PressurePeaks, s.HeatingRodStarts, s.SecondaryHeatGeneratorMixer, s.BurnerStarts)
 	}
 	s = extract([]Feature{{Feature: "heating.heatingRod", Properties: active(true)}})
 	if s.HeatingRodActive != nil {

@@ -764,6 +764,23 @@ func runSchemaMigrations() error {
 		log.Println("Migration 14 completed: Corrected grid_limited and grid_power_limit")
 	}
 
+	// Migration 15: Hybrid mixing valve and gas burner counters, to see when the gas boiler ran
+	if !migrationApplied("add_mixer_burner_counters") {
+		log.Println("Running migration 15: Adding mixing valve and burner counter fields")
+		for _, colName := range []string{"secondary_heat_generator_mixer", "burner_starts", "burner_hours"} {
+			if !columnExists("temperature_snapshots", colName) {
+				_, err := eventDB.Exec(fmt.Sprintf("ALTER TABLE temperature_snapshots ADD COLUMN %s REAL", colName))
+				if err != nil {
+					return fmt.Errorf("migration 15 failed (%s): %v", colName, err)
+				}
+			}
+		}
+		if err := recordMigration(15, "add_mixer_burner_counters", "Add the hybrid mixing valve position and the burner starts and hours"); err != nil {
+			return fmt.Errorf("failed to record migration 15: %v", err)
+		}
+		log.Println("Migration 15 completed: Added secondary_heat_generator_mixer, burner_starts, burner_hours")
+	}
+
 	return nil
 }
 
@@ -1154,9 +1171,10 @@ func SaveTemperatureSnapshot(snapshot *TemperatureSnapshot) error {
 			internal_pump_target, internal_pump_current, compressor_speed_setpoint,
 			heating_circuit_0_supply_temp_target, heating_circuit_1_supply_temp_target, heating_circuit_2_supply_temp_target, heating_circuit_3_supply_temp_target,
 			secondary_heat_generator_temperature_current, fan_0_speed, fan_1_speed,
-			grid_limited, grid_power_limit, external_lock, malfunction_lock, heating_rod_active, heating_rod_starts, heating_rod_hours, burner_fault_stops, pressure_peaks
+			grid_limited, grid_power_limit, external_lock, malfunction_lock, heating_rod_active, heating_rod_starts, heating_rod_hours, burner_fault_stops, pressure_peaks,
+			secondary_heat_generator_mixer, burner_starts, burner_hours
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-			?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`
 
 	_, err := eventDB.Exec(insertSQL,
@@ -1235,6 +1253,9 @@ func SaveTemperatureSnapshot(snapshot *TemperatureSnapshot) error {
 		snapshot.HeatingRodHours,
 		snapshot.BurnerFaultStops,
 		snapshot.PressurePeaks,
+		snapshot.SecondaryHeatGeneratorMixer,
+		snapshot.BurnerStarts,
+		snapshot.BurnerHours,
 	)
 
 	if err != nil {
@@ -1273,7 +1294,8 @@ func GetTemperatureSnapshots(installationID, gatewayID, deviceID string, startTi
 			internal_pump_target, internal_pump_current, compressor_speed_setpoint,
 			heating_circuit_0_supply_temp_target, heating_circuit_1_supply_temp_target, heating_circuit_2_supply_temp_target, heating_circuit_3_supply_temp_target,
 			secondary_heat_generator_temperature_current, fan_0_speed, fan_1_speed,
-			grid_limited, grid_power_limit, external_lock, malfunction_lock, heating_rod_active, heating_rod_starts, heating_rod_hours, burner_fault_stops, pressure_peaks
+			grid_limited, grid_power_limit, external_lock, malfunction_lock, heating_rod_active, heating_rod_starts, heating_rod_hours, burner_fault_stops, pressure_peaks,
+			secondary_heat_generator_mixer, burner_starts, burner_hours
 		FROM temperature_snapshots
 		WHERE installation_id = ? AND timestamp >= ? AND timestamp <= ?
 	`
@@ -1386,6 +1408,9 @@ func GetTemperatureSnapshots(installationID, gatewayID, deviceID string, startTi
 			&snapshot.HeatingRodHours,
 			&snapshot.BurnerFaultStops,
 			&snapshot.PressurePeaks,
+			&snapshot.SecondaryHeatGeneratorMixer,
+			&snapshot.BurnerStarts,
+			&snapshot.BurnerHours,
 		)
 
 		if err != nil {

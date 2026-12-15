@@ -361,7 +361,8 @@ const aiSchemaNotes = `Hinweise:
   heating_rod_active 1/0 = Heizstab läuft (nur wenn die Anlage das meldet), heating_rod_starts/heating_rod_hours = kumulative Zähler.
   burner_fault_stops = Störabschaltungen des Gasbrenners gesamt, pressure_peaks = Druckspitzen im Heizwasser gesamt (kumulativ, ein Sprung = neues Vorkommnis).
   supply_temp/return_temp = Vor-/Rücklauf, dhw_temp = Warmwasserspeicher, outside_temp = Außentemperatur.
-  burner_modulation in % (Gasheizung).
+  burner_modulation in % (Gasheizung). burner_starts/burner_hours = kumulative Zähler des Gasbrenners (Differenz = Starts/Stunden im Zeitraum).
+  secondary_heat_generator_mixer = Hybrid: Anteil des Gas-Brennwertgeräts am Mischventil in % (0 = Wasser geht am Gasgerät vorbei).
   Energie eines Intervalls: compressor_power * sample_interval / 60 = Wh, thermal_power * sample_interval / 60 = kWh.
   Warmwasserbereitung erkennt man an four_way_valve = 'domesticHotWater' (falls vorhanden) bzw. steigender dhw_temp bei laufendem Verdichter.
 - events: Ereignis-/Fehlerprotokoll der Viessmann-Cloud. event_timestamp UTC, error_code (z.B. F.xxx, S.xxx, I.xxx),

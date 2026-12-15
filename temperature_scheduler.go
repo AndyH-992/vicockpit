@@ -717,6 +717,17 @@ func extractFeatureIntoSnapshot(feature Feature, snapshot *TemperatureSnapshot, 
 		snapshot.SecondaryHeatGeneratorStatus = getStringValue(feature.Properties)
 	case "heating.secondaryHeatGenerator.temperature.current":
 		snapshot.SecondaryHeatGeneratorTemperatureCurrent = getFloatValue(feature.Properties)
+	case "heating.secondaryHeatGenerator.valves.threeWay":
+		if props, ok := feature.Properties["current"].(map[string]interface{}); ok {
+			snapshot.SecondaryHeatGeneratorMixer = getFloatValue(props)
+		}
+	case "heating.burners.0.statistics":
+		if props, ok := feature.Properties["starts"].(map[string]interface{}); ok {
+			snapshot.BurnerStarts = getFloatValue(props)
+		}
+		if props, ok := feature.Properties["hours"].(map[string]interface{}); ok {
+			snapshot.BurnerHours = getFloatValue(props)
+		}
 
 	// Grid operator control (§14a EnWG). device.power.consumption.limitation only names how the control
 	// is connected ("14aOff", "14aEEBUS" …), not whether it limits now (#307): the status report says that,

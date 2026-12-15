@@ -563,7 +563,7 @@ function renderRefrigerantCircuitVisual(kf, schema) {
             ${port(waterFlowing, 'M912,92 L912,108 L900,100 Z')}
             ${port(gasThrough, 'M892,112 L908,112 L900,100 Z')}
         </g>
-        ${mixShare !== null ? spot(900, 66, 'Mischer', amount(mixShare, '%', 0), { align: 'middle', title: 'Anteil vom Gas-Brennwertgerät am gemeinsamen Vorlauf (3-Wege-Mischventil)' }) : ''}
+        ${mixShare !== null ? spot(900, 66, 'Mischer', amount(mixShare, '%', 0), { align: 'middle', series: 'secondary_heat_generator_mixer', title: 'Anteil vom Gas-Brennwertgerät am gemeinsamen Vorlauf (3-Wege-Mischventil)' }) : ''}
         ${partner ? `<a class="hz-plant__link" href="${partner.href}">${gasBlock}</a>` : gasBlock}
         ${spot(962, 170, 'Kessel', amount(gasSupply, '°C'), { title: 'Vorlauftemperatur Gas-Brennwertgerät' })}
         ${spot(962, 218, 'Brenner', gasState, { title: 'Brenner' + (gasModulation !== null ? ', Modulation' : '') })}

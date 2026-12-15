@@ -176,6 +176,10 @@ const CHART_FIELDS = {
     // Operating state
     'burner_modulation': { label: 'Brenner Modulation', name: 'Brenner Mod.', axis: 2, color: 8, dash: 'dashdot' },
     'secondary_heat_generator_status': { label: 'Zusatzheizung', name: 'Zusatzheizung', axis: 1, color: 8, step: true },
+    // Hybrid: share of the gas boiler at the mixing valve; gas burner counters, a step up shows it ran
+    'secondary_heat_generator_mixer': { label: 'Mischer Gasanteil (%)', name: 'Mischer %', axis: 0, color: 8, dash: 'dashed', step: true, unit: '%' },
+    'burner_starts': { label: 'Brenner Starts', name: 'Brenner Starts', axis: 2, color: 8, dash: 'dashdotdot', step: true },
+    'burner_hours': { label: 'Brenner Betriebsstunden', name: 'Brenner Std.', axis: 2, color: 8, dash: 'longdash', step: true },
     // Heating rod: running only where the device reports it, cumulative counters
     'heating_rod_active': { label: 'Heizstab läuft', name: 'Heizstab', axis: 1, color: 7, step: true },
     'heating_rod_starts': { label: 'Heizstab Starts', name: 'Heizstab Starts', axis: 2, color: 7, dash: 'dashdotdot', step: true },
@@ -212,7 +216,7 @@ const CHART_CATEGORIES = {
              'internal_pump_target', 'internal_pump_current',
              'four_way_valve_target', 'four_way_valve_current'],
     'Energie': ['volumetric_flow', 'pressure_supply', 'thermal_power', 'cop'],
-    'Betrieb': ['burner_modulation', 'secondary_heat_generator_status',
+    'Betrieb': ['burner_modulation', 'burner_starts', 'burner_hours', 'secondary_heat_generator_status', 'secondary_heat_generator_mixer',
                 'heating_rod_active', 'heating_rod_starts', 'heating_rod_hours', 'burner_fault_stops', 'pressure_peaks'],
     'Netz & Sperren': ['grid_limited', 'grid_power_limit', 'external_lock', 'malfunction_lock']
 };

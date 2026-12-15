@@ -419,6 +419,12 @@ type TemperatureSnapshot struct {
 	BurnerFaultStops *float64 `json:"burner_fault_stops,omitempty"`
 	PressurePeaks    *float64 `json:"pressure_peaks,omitempty"`
 
+	// Hybrid: share of the gas boiler at the mixing valve in % (heating.secondaryHeatGenerator.valves.threeWay);
+	// gas burner: cumulative starts and hours (heating.burners.0.statistics), a step up shows it ran
+	SecondaryHeatGeneratorMixer *float64 `json:"secondary_heat_generator_mixer,omitempty"`
+	BurnerStarts                *float64 `json:"burner_starts,omitempty"`
+	BurnerHours                 *float64 `json:"burner_hours,omitempty"`
+
 	// Flow/Energy
 	VolumetricFlow *float64 `json:"volumetric_flow,omitempty"`
 	ThermalPower   *float64 `json:"thermal_power,omitempty"`
