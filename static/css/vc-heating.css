@@ -192,6 +192,7 @@
 .hz-plant__joint { fill: var(--color-border-strong); }
 
 .hz-plant__switch.is-on .hz-plant__part,
+.hz-plant__switch .hz-plant__part.is-open,
 .hz-plant__switch.is-on .hz-plant__mark,
 .hz-plant__heater.is-on .hz-plant__part,
 .hz-plant__heater.is-on .hz-plant__mark { stroke: var(--color-heating); }

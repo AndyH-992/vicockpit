@@ -503,6 +503,8 @@ function renderRefrigerantCircuitVisual(kf, schema) {
     const ownBufferSize = raw('heating.configuration.bufferCylinderSize', 'value');
     const bufferSize = ownBufferSize > 0 ? ownBufferSize : (partner && partner.bufferSize > 0 ? partner.bufferSize : null);
     const dhwNote = dhwCharging ? 'lädt' : (dhwOff ? 'aus' : (dhwCold ? 'kalt' : ''));
+    // Valves draw each way as a triangle of its own; only the open ones take the colour
+    const port = (open, d) => `<path class="hz-plant__part${open ? ' is-open' : ''}" d="${d}"/>`;
     // 4/3-way valve (W17 in Viessmann scheme 4742690) at the branch to heating circuit and hot water. Drawn
     // only where the device reports it: others may switch with a 3-way valve or charge with a pump of its own.
     const valveWays = {
@@ -511,10 +513,13 @@ function renderRefrigerantCircuitVisual(kf, schema) {
         climatCircuitTwoDefrost: 'Integrierter Pufferspeicher (Abtauen)', defrost: 'Abtauen',
         standby: 'Standby', off: 'Aus',
     };
+    // 4/3-way valve: the inlet from the heat pump and the way to the buffer or to the hot water are open
     const dhwValve = dhwExists && valve !== null ? `
-        <g class="hz-plant__switch${waterFlowing ? ' is-on' : ''}">
+        <g class="hz-plant__switch">
             <title>4/3-Wege-Ventil: ${valveWays[valve] || valve}</title>
-            <path class="hz-plant__part" d="M${bufferX - 12},92 L${bufferX - 12},108 L${bufferX},100 Z M${bufferX + 12},92 L${bufferX + 12},108 L${bufferX},100 Z M${bufferX - 8},112 L${bufferX + 8},112 L${bufferX},100 Z"/>
+            ${port(waterFlowing, `M${bufferX - 12},92 L${bufferX - 12},108 L${bufferX},100 Z`)}
+            ${port(toDhw, `M${bufferX + 12},92 L${bufferX + 12},108 L${bufferX},100 Z`)}
+            ${port(toBuffer, `M${bufferX - 8},112 L${bufferX + 8},112 L${bufferX},100 Z`)}
         </g>` : '';
 
     const gasState = gasActive
@@ -550,11 +555,13 @@ function renderRefrigerantCircuitVisual(kf, schema) {
         ${pipe('M900,150 V112', gasThrough ? gasOut : '', gasThrough)}
         ${pipe(`M912,100 H${bufferX}`, supply, waterFlowing)}
         <circle class="hz-plant__joint" cx="810" cy="100" r="3"/>
-        <g class="hz-plant__switch${gasThrough ? ' is-on' : ''}">
+        <g class="hz-plant__switch">
             <title>3-Wege-Mischventil: ${mixShare === null
                 ? (gasThrough ? 'Heizwasser durch das Gas-Brennwertgerät' : 'Gas-Brennwertgerät umgangen')
                 : `${fmt(mixShare, 0)} % vom Gas-Brennwertgerät, ${fmt(100 - mixShare, 0)} % an ihm vorbei`}</title>
-            <path class="hz-plant__part" d="M888,92 L888,108 L900,100 Z M912,92 L912,108 L900,100 Z M892,112 L908,112 L900,100 Z"/>
+            ${port(gasBypass, 'M888,92 L888,108 L900,100 Z')}
+            ${port(waterFlowing, 'M912,92 L912,108 L900,100 Z')}
+            ${port(gasThrough, 'M892,112 L908,112 L900,100 Z')}
         </g>
         ${mixShare !== null ? spot(900, 66, 'Mischer', amount(mixShare, '%', 0), { align: 'middle', title: 'Anteil vom Gas-Brennwertgerät am gemeinsamen Vorlauf (3-Wege-Mischventil)' }) : ''}
         ${partner ? `<a class="hz-plant__link" href="${partner.href}">${gasBlock}</a>` : gasBlock}
