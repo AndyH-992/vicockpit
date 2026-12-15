@@ -698,6 +698,8 @@
             const heatingCurveShift = findNested(`${circuitPrefix}.heating.curve`, 'shift');
             const supplyTempMax = findNested(`${circuitPrefix}.temperature.levels`, 'max');
             const supplyTempMin = findNested(`${circuitPrefix}.temperature.levels`, 'min');
+            const heatingLimit = findNested(`${circuitPrefix}.configuration.summerEco.absolute`, 'threshold');
+            const heatingLimitActive = findNested(`${circuitPrefix}.configuration.summerEco.absolute`, 'active');
 
             // Get burner demand temperature (only for circuit 0 = Heizkreis 1)
             // Only show if isEnabled is true
@@ -907,6 +909,14 @@
             if (supplyTempMin && typeof supplyTempMin.value === 'number') {
                 curve += uiField('Vorlauf minimal',
                     `<input type="text" class="vc-input" value="${escapeHtml(formatNum(supplyTempMin.value, 0))} °C" disabled>`);
+            }
+            // Heating limit (summer eco): above it the circuit gets no heat. The API only reports it, it is set
+            // on the control unit.
+            if (heatingLimit && typeof heatingLimit.value === 'number') {
+                const limitOff = heatingLimitActive && heatingLimitActive.value === false;
+                curve += uiField('Heizgrenze',
+                    `<input type="text" class="vc-input" value="${limitOff ? 'aus' : escapeHtml(formatNum(heatingLimit.value, 0)) + ' °C'}" disabled ` +
+                    `title="Über dieser Außentemperatur wird nicht geheizt (Sommer-Eco). Einstellbar nur am Bedienteil.">`);
             }
 
             const hasChart = heatingCurveSlope || heatingCurveShift;
