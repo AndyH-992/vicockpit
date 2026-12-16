@@ -59,6 +59,8 @@ Zeitplan (Cron) im Hintergrund ausgeführt. Jedes Skript gehört zu genau einem 
 
 Eingebaute expr-Funktionen wie ` + "`abs()`, `round()`, `min()`, `max()`, `now()`, `date()`, `duration()`" + `, ` + "`upper()`" + ` usw.
 stehen ebenfalls zur Verfügung (siehe expr-Dokumentation). Schleifen gibt es nicht; Skripte laufen höchstens 60 Sekunden.
+Danach endet der Lauf mit dem, was bis dahin geschehen ist, auch wenn eine Funktion noch wartet. Solange ein Lauf
+nicht beendet ist, startet dasselbe Skript nicht erneut.
 `)
 
 	categories := []string{"Werte", "Wetter", "Externe Daten", "Zeit", "Variablen & Ausgabe", "Hinweise", "Aktionen"}
