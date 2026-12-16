@@ -413,7 +413,9 @@
 
     // options: points (from sparkPoints), value (the number shown above, or null), unit ('°C'),
     // digits (1), label (name of the value), href (where a click leads, the full history),
-    // onOpen (optional: called instead of following href, when the history is on the same page).
+    // onOpen (optional: called instead of following href, when the history is on the same page),
+    // setpoint (optional: points of the setpoint, drawn dashed in steps in the same scale) with
+    // setpointValue (the setpoint now).
     // The time axis always ends now, so a recording that stopped shows as a gap at the end.
     // Returns null when there is nothing worth drawing.
     function spark(options) {
@@ -438,12 +440,21 @@
             age <= Math.max(interval * 2.5, 40 * 60 * 1000);
         if (live) points.push({ t: end, v: options.value, now: true });
 
+        // The setpoint reaches now with its current value like the line does
+        const setpoints = (options.setpoint || []).filter((point) => point.t >= start && point.t <= end);
+        if (setpoints.length && typeof options.setpointValue === 'number' && !isNaN(options.setpointValue) &&
+            end - setpoints[setpoints.length - 1].t <= Math.max(interval * 2.5, 40 * 60 * 1000)) {
+            setpoints.push({ t: end, v: options.setpointValue });
+        }
+
         const values = points.map((point) => point.v);
         const lowest = Math.min(...values);
         const highest = Math.max(...values);
-        const middle = (highest + lowest) / 2;
-        const low = Math.min(lowest, middle - SPARK_MIN_SPAN / 2);
-        const high = Math.max(highest, middle + SPARK_MIN_SPAN / 2);
+        // The scale holds the setpoint as well, so both lines show how far apart they are
+        const scaled = values.concat(setpoints.map((point) => point.v));
+        const middle = (Math.max(...scaled) + Math.min(...scaled)) / 2;
+        const low = Math.min(...scaled, middle - SPARK_MIN_SPAN / 2);
+        const high = Math.max(...scaled, middle + SPARK_MIN_SPAN / 2);
         // Percent of the plot; the margin keeps the dots inside
         const x = (t) => ((t - start) / (end - start)) * 100;
         const y = (v) => 10 + ((high - v) / (high - low)) * 80;
@@ -455,14 +466,32 @@
             d += (broken ? 'M' : 'L') + x(point.t).toFixed(2) + ' ' + y(point.v).toFixed(2);
         });
         const plot = svgNode('svg', { class: 'vc-spark__plot', viewBox: '0 0 100 100', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
+        // Setpoint below the line, in steps: it holds until the next value
+        if (setpoints.length >= 2) {
+            let s = '';
+            setpoints.forEach((point, i) => {
+                const before = setpoints[i - 1];
+                s += i === 0 || point.t - before.t > gap
+                    ? 'M' + x(point.t).toFixed(2) + ' ' + y(point.v).toFixed(2)
+                    : 'L' + x(point.t).toFixed(2) + ' ' + y(before.v).toFixed(2) + 'L' + x(point.t).toFixed(2) + ' ' + y(point.v).toFixed(2);
+            });
+            plot.append(svgNode('path', { class: 'vc-spark__setpoint', d: s, 'vector-effect': 'non-scaling-stroke' }));
+        }
         plot.append(svgNode('path', { d, 'vector-effect': 'non-scaling-stroke' }));
+        // Setpoint at a time: the last one recorded up to then
+        const setpointAt = (t) => {
+            let found = null;
+            setpoints.forEach((point) => { if (point.t <= t) found = point; });
+            return found;
+        };
 
         const cursor = h('span', { class: 'vc-spark__cursor' });
         const tip = h('span', { class: 'vc-spark__tip', 'aria-hidden': 'true' });
         const el = h('a', {
             class: 'vc-spark',
             href: options.href,
-            'aria-label': options.label + ', letzte ' + SPARK_HOURS + ' Stunden: ' + format(lowest) + ' bis ' + format(highest) + '. Verlauf öffnen',
+            'aria-label': options.label + ', letzte ' + SPARK_HOURS + ' Stunden: ' + format(lowest) + ' bis ' + format(highest) +
+                (setpoints.length >= 2 ? ', gestrichelt der Sollwert' : '') + '. Verlauf öffnen',
         }, plot, live ? h('span', { class: 'vc-spark__end', style: at(points[points.length - 1]) }) : null, cursor, tip);
 
         const show = (event) => {
@@ -474,7 +503,9 @@
             cursor.setAttribute('style', at(near));
             tip.setAttribute('style', at(near));
             tip.dataset.side = x(near.t) > 50 ? 'left' : 'right';
-            tip.textContent = (near.now ? 'jetzt' : sparkTime(near.t)) + ' · ' + format(near.v);
+            const setpoint = setpointAt(near.t);
+            tip.textContent = (near.now ? 'jetzt' : sparkTime(near.t)) + ' · ' + format(near.v) +
+                (setpoint ? ' · Soll ' + format(setpoint.v) : '');
             el.classList.add('is-active');
         };
 
@@ -583,6 +614,7 @@
 
     window.ViCockpit = {
         h,
+        store,
         faultCodes,
         faultCodeDetail,
         spark,

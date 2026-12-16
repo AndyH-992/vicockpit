@@ -37,8 +37,10 @@
 
     let currentInstallationId = null;
     let currentHouseLocal = false;   // House without Viessmann devices: rooms only come from scripts
-    // Temperature of the last 24 hours per external room, recorded by setExternalRoom as "Raum: <name>"
+    // Temperature of the last 24 hours per external room, recorded by setExternalRoom as "Raum: <name>",
+    // its setpoint as "Raum: <name> (Soll)"
     const ROOM_HISTORY_PREFIX = 'Raum: ';
+    const ROOM_SETPOINT_SUFFIX = ' (Soll)';
     let externalHistory = new Map();
     let run = 0;
     let reloadTimer = null;
@@ -513,6 +515,8 @@
         const curve = hasTemp ? window.ViCockpit.spark({
             points: externalHistory.get(room.roomName) || [],
             value: room.temperature,
+            setpoint: externalHistory.get(room.roomName + ROOM_SETPOINT_SUFFIX) || [],
+            setpointValue: hasSetpoint ? room.heatingSetpoint : null,
             unit: '°C',
             label: room.roomName,
             href: externalHistoryHref(room.roomName),

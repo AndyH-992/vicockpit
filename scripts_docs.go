@@ -168,8 +168,10 @@ Die Karte zeigt aus Ist und Soll die Abweichung und aus Ist und Feuchte den Taup
 am Raum), die Ventilöffnungen in % (bis 24 je Raum, z.B. die Kanäle eines Fußbodenheizungs-Aktors) und die Schaltdifferenz
 des Thermostats in K an. Liegt ein Raum um mehr als diese Schaltdifferenz (ohne Angabe 0,3 K) unter dem Soll, erscheint die
 Abweichung in Bernstein und der Raum zählt als „unter Soll“. Ist die Datenaufzeichnung
-eingeschaltet, speichert ViCockpit die Temperatur je Aufzeichnungstakt als „Raum: Name“: als 24-Stunden-Kurve auf der
-Raumkarte, im Verlauf der Heizungsseite unter „Räume extern“ und für Skripte mit ` + "`history(\"ext:Raum: Bad\", 60, \"avg\")`" + `.
+eingeschaltet, speichert ViCockpit Temperatur und Sollwert je Aufzeichnungstakt als „Raum: Name“ und „Raum: Name (Soll)“:
+als 24-Stunden-Kurve auf der Raumkarte (das Soll gestrichelt), im Verlauf der Heizungsseite unter „Räume extern“ und für
+Skripte mit ` + "`history(\"ext:Raum: Bad\", 60, \"avg\")`" + `. Unter „Messwerte“ in der Übersicht erscheinen sie nicht;
+Räume brauchen also kein eigenes ` + "`record()`" + `.
 
 Ein Haus ganz ohne Viessmann-Geräte wird in den Einstellungen unter „Häuser ohne Viessmann“ angelegt. Im Skript-Editor
 erscheint es als Ziel „Haus ohne Viessmann“; seine Skripte setzen Räume und zeichnen Messwerte auf, Werte und Aktionen

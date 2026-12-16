@@ -246,6 +246,7 @@
         if (opts.href) {
             head.append(h('a', { class: 'vc-card__link', href: opts.href }, opts.linkText || 'Öffnen', icon('arrow')));
         }
+        let content = [body];
         const api = {
             el,
             // Chips go between title and link
@@ -254,8 +255,17 @@
                 const chip = h('span', { class: 'vc-chip', 'data-tone': tone || null, text });
                 if (link) head.insertBefore(chip, link); else head.append(chip);
             },
+            // A button at the end of the head, after the link
+            action(button) {
+                head.append(button);
+            },
+            // Replaces what the card shows; may be called again (Messwerte after "Anpassen")
             fill(...children) {
-                body.replaceWith(...children.flat().filter(Boolean));
+                const next = children.flat().filter(Boolean);
+                const anchor = content.find((node) => node.parentNode);
+                if (anchor) anchor.before(...next); else el.append(...next);
+                content.forEach((node) => { if (!next.includes(node)) node.remove(); });
+                content = next;
             },
             note(text, isError) {
                 api.fill(h('p', { class: 'vc-card__note' + (isError ? ' is-error' : ''), text }));
@@ -543,6 +553,8 @@
 
     // Rooms of another system (setExternalRoom) are recorded as "Raum: <name>": their row leads to the history
     const EXTERNAL_ROOM_PREFIX = 'Raum: ';
+    // Switching difference of a thermostat when the room brings none (as on the rooms page)
+    const DEFAULT_HYSTERESIS = 0.3;
 
     function renderRooms(roomsCard, area, data, house) {
         const rooms = (data && data.rooms) || [];
@@ -572,6 +584,17 @@
             const value = h('span', { class: 'vc-row__value' }, typeof room.temperature === 'number' ? plain(degrees(room.temperature)) : '–');
             if (typeof room.heatingSetpoint === 'number') {
                 value.append(' ', h('small', { class: 'is-setpoint', text: 'Soll ' + plain(degrees(room.heatingSetpoint)) }));
+                // Deviation as on the rooms page: amber beyond the switching difference of the thermostat (#313, #327)
+                if (typeof room.temperature === 'number' && room.temperatureStatus === 'connected') {
+                    const deviation = Math.round((room.temperature - room.heatingSetpoint) * 10) / 10;
+                    const swing = typeof room.hysteresis === 'number' ? room.hysteresis : DEFAULT_HYSTERESIS;
+                    const sign = deviation > 0 ? '+' : deviation < 0 ? '−' : '';
+                    value.append(h('small', {
+                        class: deviation < -swing - 1e-9 ? 'is-below' : null,
+                        title: 'Abweichung vom Soll',
+                        text: ' · ' + sign + number(Math.abs(deviation), 1) + ' K',
+                    }));
+                }
             }
             return row({
                 lamp: room.windowOpen || room.condensationRisk || room.stale ? 'warn' : undefined,
@@ -603,7 +626,143 @@
         return kwh;
     }
 
-    function renderMeasurements(measureCard, series, house) {
+    // ------------------------------------------------------------------
+    // Messwerte: which values the card shows and in which order, per house in this browser (#327). Only the
+    // dialog changes that, and only with "Speichern": nothing on the card moves when it is touched.
+    // ------------------------------------------------------------------
+
+    const MEASURE_KEY = 'vicockpit_overview_measurements';
+
+    function measureChoices() {
+        try {
+            const all = JSON.parse(window.ViCockpit.store.get(MEASURE_KEY) || '{}');
+            return all && typeof all === 'object' ? all : {};
+        } catch (e) {
+            return {};
+        }
+    }
+
+    function measureChoice(house) {
+        const choice = measureChoices()[house.installationId];
+        return choice && Array.isArray(choice.order) && Array.isArray(choice.hidden) ? choice : null;
+    }
+
+    // All series in the chosen order, each with shown or not. Values recorded since the choice come last.
+    function arrangeMeasurements(series, choice) {
+        if (!choice) return series.map((s) => ({ series: s, shown: true }));
+        const rank = new Map(choice.order.map((name, i) => [name, i]));
+        const hidden = new Set(choice.hidden);
+        return series
+            .map((s, i) => ({ series: s, shown: !hidden.has(s.name), key: rank.has(s.name) ? rank.get(s.name) : choice.order.length + i }))
+            .sort((a, b) => a.key - b.key)
+            .map((item) => ({ series: item.series, shown: item.shown }));
+    }
+
+    function measureValue(s) {
+        const last = s.points[s.points.length - 1];
+        return number(last[1], Math.abs(last[1]) >= 100 ? 0 : 1) + (s.unit ? ' ' + s.unit : '');
+    }
+
+    // Dialog "Messwerte anpassen": a tick shows a value, the arrows move it. Nothing counts before "Speichern".
+    function editMeasurements(house, series, onSave) {
+        const items = arrangeMeasurements(series, measureChoice(house)).map((item) => ({ series: item.series, shown: item.shown }));
+        let changed = false;
+        const list = h('ol', { class: 'ov-arrange' });
+        const close = h('button', { type: 'button', class: 'vc-btn vc-btn--ghost vc-btn--icon vc-dialog__close', title: 'Schließen', 'aria-label': 'Schließen' }, icon('close'));
+        const reset = h('button', { type: 'button', class: 'vc-btn vc-btn--ghost', text: 'Wie aufgezeichnet', title: 'Alle zeigen, in der Reihenfolge der Aufzeichnung' });
+        const cancel = h('button', { type: 'button', class: 'vc-btn is-push', text: 'Abbrechen' });
+        const save = h('button', { type: 'button', class: 'vc-btn vc-btn--primary', text: 'Speichern' });
+        const panel = h('div', { class: 'vc-dialog__panel', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'ovArrangeTitle', tabindex: '-1' },
+            h('div', { class: 'vc-dialog__head' },
+                h('div', {},
+                    h('h2', { class: 'vc-dialog__title', id: 'ovArrangeTitle', text: 'Messwerte anpassen' }),
+                    h('p', { class: 'vc-dialog__sub', text: 'Was die Übersicht zeigt und in welcher Reihenfolge. Gilt für dieses Haus in diesem Browser.' })),
+                close),
+            h('div', { class: 'vc-dialog__body' }, list),
+            h('div', { class: 'vc-dialog__foot' }, reset, cancel, save));
+        const dialog = h('div', { class: 'vc-dialog' }, panel);
+
+        function move(index, step) {
+            const [item] = items.splice(index, 1);
+            items.splice(index + step, 0, item);
+            changed = true;
+            draw();
+            // Keep the focus on the arrow that was used, or the other one at either end
+            const buttons = list.children[index + step].querySelectorAll('button');
+            const target = step < 0 ? buttons[0] : buttons[1];
+            (target.disabled ? buttons[step < 0 ? 1 : 0] : target).focus();
+        }
+
+        function draw() {
+            let rank = 0;
+            list.replaceChildren(...items.map((item, i) => {
+                if (item.shown) rank++;
+                const name = item.series.name;
+                const tick = h('input', { type: 'checkbox', checked: item.shown });
+                tick.onchange = () => { item.shown = tick.checked; changed = true; draw(); list.children[i].querySelector('input').focus(); };
+                const up = h('button', { type: 'button', class: 'vc-btn vc-btn--ghost vc-btn--sm vc-btn--icon ov-arrange__up', title: 'Nach oben', 'aria-label': name + ' nach oben', disabled: i === 0 }, icon('chevron'));
+                const down = h('button', { type: 'button', class: 'vc-btn vc-btn--ghost vc-btn--sm vc-btn--icon', title: 'Nach unten', 'aria-label': name + ' nach unten', disabled: i === items.length - 1 }, icon('chevron'));
+                up.onclick = () => move(i, -1);
+                down.onclick = () => move(i, 1);
+                const over = item.shown && rank > MAX_MEASUREMENTS;
+                return h('li', { class: 'ov-arrange__item' + (item.shown ? '' : ' is-off') },
+                    h('label', { class: 'vc-check ov-arrange__check' }, tick,
+                        h('span', { class: 'ov-arrange__name' },
+                            h('span', { text: name }),
+                            h('small', { text: over ? 'nicht in der Übersicht, sie zeigt höchstens ' + MAX_MEASUREMENTS : measureValue(item.series) }))),
+                    up, down);
+            }));
+        }
+
+        const previous = document.activeElement;
+        function finish() {
+            document.removeEventListener('keydown', onKey, true);
+            dialog.remove();
+            if (previous && previous.focus) previous.focus();
+        }
+        const onKey = (e) => {
+            if (e.key !== 'Escape') return;
+            e.stopPropagation();
+            finish();
+        };
+        close.onclick = finish;
+        cancel.onclick = finish;
+        // A click beside the dialog closes it only while nothing was changed
+        dialog.addEventListener('click', (e) => { if (e.target === dialog && !changed) finish(); });
+        reset.onclick = () => {
+            items.splice(0, items.length, ...series.map((s) => ({ series: s, shown: true })));
+            changed = true;
+            draw();
+        };
+        save.onclick = () => {
+            // Values not recorded in the last 24 hours keep their place and their tick
+            const before = measureChoice(house) || { order: [], hidden: [] };
+            const present = new Set(series.map((s) => s.name));
+            const all = measureChoices();
+            all[house.installationId] = {
+                order: items.map((item) => item.series.name).concat(before.order.filter((name) => !present.has(name))),
+                hidden: items.filter((item) => !item.shown).map((item) => item.series.name).concat(before.hidden.filter((name) => !present.has(name))),
+            };
+            window.ViCockpit.store.set(MEASURE_KEY, JSON.stringify(all));
+            finish();
+            onSave();
+        };
+
+        draw();
+        document.addEventListener('keydown', onKey, true);
+        document.body.append(dialog);
+        panel.focus();
+    }
+
+    function renderMeasurements(measureCard, series, house, hiddenCount) {
+        if (!series.length) {
+            measureCard.note('Alle Messwerte sind ausgeblendet. Der Knopf oben rechts zeigt sie wieder.');
+            return;
+        }
+        const more = [
+            series.length > MAX_MEASUREMENTS ? (series.length - MAX_MEASUREMENTS) + ' weitere' : null,
+            hiddenCount ? hiddenCount + ' ausgeblendet' : null,
+        ].filter(Boolean).join(' · ');
         measureCard.fill(h('div', { class: 'vc-readouts' }, series.slice(0, MAX_MEASUREMENTS).map((s) => {
             const last = s.points[s.points.length - 1];
             const digits = Math.abs(last[1]) >= 100 ? 0 : 1;
@@ -620,7 +779,7 @@
             });
             if (curve) el.append(curve);
             return el;
-        })), series.length > MAX_MEASUREMENTS ? rows([], (series.length - MAX_MEASUREMENTS) + ' weitere') : null);
+        })), more ? rows([], more) : null);
     }
 
     function renderVentilation(ventilationCard, entries) {
@@ -834,17 +993,31 @@
                 const data = await fetchJSON('/api/external-values/data?installationId=' + encodeURIComponent(house.installationId) + '&hours=24');
                 if (current !== run) return;
                 // Room temperatures ("Raum: …", from setExternalRoom) are on the rooms card already
-                const series = ((data && data.series) || []).filter((s) => s.points.length && !s.name.startsWith('Raum: '));
-                if (!house.local && series.length) {
-                    if (series.length <= SIDE_MEASUREMENTS) sideSpot.replaceWith(measureCard.el);
-                    else {
-                        measureCard.el.dataset.place = 'wide';
-                        if (heatingEl) heatingEl.after(measureCard.el);
-                        else main.prepend(measureCard.el);
-                    }
+                const series = ((data && data.series) || []).filter((s) => s.points.length && !s.name.startsWith(EXTERNAL_ROOM_PREFIX));
+                if (!series.length) {
+                    if (house.local) measureCard.note('Noch keine Messwerte. Ein Skript zeichnet sie mit record(name, wert, einheit) auf.');
+                    return;
                 }
-                if (series.length) renderMeasurements(measureCard, series, house);
-                else if (house.local) measureCard.note('Noch keine Messwerte. Ein Skript zeichnet sie mit record(name, wert, einheit) auf.');
+                // Again after "Speichern" in the dialog: the card may change its place
+                const show = () => {
+                    const arranged = arrangeMeasurements(series, measureChoice(house));
+                    const shown = arranged.filter((item) => item.shown).map((item) => item.series);
+                    if (!house.local) {
+                        if (shown.length <= SIDE_MEASUREMENTS) {
+                            measureCard.el.dataset.place = 'side';
+                            sideSpot.after(measureCard.el);
+                        } else {
+                            measureCard.el.dataset.place = 'wide';
+                            if (heatingEl) heatingEl.after(measureCard.el);
+                            else main.prepend(measureCard.el);
+                        }
+                    }
+                    renderMeasurements(measureCard, shown, house, series.length - shown.length);
+                };
+                const edit = h('button', { type: 'button', class: 'vc-btn vc-btn--ghost vc-btn--sm vc-btn--icon', title: 'Messwerte anpassen', 'aria-label': 'Messwerte anpassen' }, icon('settings'));
+                edit.onclick = () => editMeasurements(house, series, show);
+                measureCard.action(edit);
+                show();
             });
 
             // A house without Viessmann devices has neither Viessmann messages nor gateways

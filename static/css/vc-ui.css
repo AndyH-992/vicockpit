@@ -319,8 +319,16 @@ html:has(body.vc-page) { background: var(--color-bg); }
     transition: stroke 0.15s;
 }
 
-.vc-spark:hover .vc-spark__plot path,
-.vc-spark.is-active .vc-spark__plot path { stroke: var(--color-text-muted); }
+.vc-spark:hover .vc-spark__plot path:not(.vc-spark__setpoint),
+.vc-spark.is-active .vc-spark__plot path:not(.vc-spark__setpoint) { stroke: var(--color-text-muted); }
+
+/* Setpoint behind the line: thin, dashed, in the setpoint colour but quiet */
+.vc-spark__plot path.vc-spark__setpoint {
+    stroke: var(--color-setpoint);
+    stroke-width: 1;
+    stroke-dasharray: 3 3;
+    opacity: 0.6;
+}
 
 /* The newest point carries the colour of the value above it */
 .vc-spark__end,
@@ -444,6 +452,9 @@ a.vc-row > .vc-icon { width: 16px; height: 16px; color: var(--color-text-faint);
     font-weight: var(--weight-normal);
     color: var(--color-text-muted);
 }
+
+/* A room colder than its setpoint beyond the switching difference: amber, as on the rooms page */
+.vc-row__value small.is-below { color: var(--color-warn-text); }
 
 .vc-row__time {
     flex: none;
@@ -1808,6 +1819,47 @@ a.vc-row > .vc-icon { width: 16px; height: 16px; color: var(--color-text-faint);
 .ov-grid [data-area="measurements"] { order: 5; }
 .ov-grid [data-area="measurements"][data-place="top"] { order: 0; }
 .ov-grid [data-area="measurements"][data-place="wide"] { order: 1; }
+
+/* Dialog "Messwerte anpassen" (vc-overview.js, #327): one row per value, a tick shows it, arrows move it */
+.ov-arrange {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.ov-arrange__item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-2) 0;
+    border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.ov-arrange__item:last-child { border-bottom: 0; }
+.ov-arrange__check { flex: 1; min-width: 0; }
+
+.ov-arrange__name {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.ov-arrange__name > span {
+    overflow: hidden;
+    color: var(--color-text-strong);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ov-arrange__name small {
+    font-size: var(--text-sm);
+    color: var(--color-text-muted);
+}
+
+.ov-arrange__item.is-off .ov-arrange__name > span { color: var(--color-text-muted); }
+.ov-arrange__up .vc-icon { transform: rotate(180deg); }
 
 .ov-empty {
     display: flex;

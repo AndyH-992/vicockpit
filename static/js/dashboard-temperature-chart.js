@@ -251,9 +251,12 @@ const CHART_FOCUS = {
 };
 
 function focusFields(column) {
-    // A heating circuit's supply comes with its setpoint
+    // A heating circuit's supply comes with its setpoint, a room of another system as well
     const circuit = /^heating_circuit_[0-3]_supply_temp$/.test(column);
-    const group = circuit ? [column, column + '_target'] : (CHART_FOCUS[column] || [column]);
+    const room = column.startsWith(externalField(EXTERNAL_ROOM_PREFIX)) && !column.endsWith(EXTERNAL_ROOM_SETPOINT_SUFFIX);
+    const group = circuit ? [column, column + '_target']
+        : room ? [column, column + EXTERNAL_ROOM_SETPOINT_SUFFIX]
+        : (CHART_FOCUS[column] || [column]);
     const fields = [];
     group.forEach(entry => {
         const found = [].concat(entry).find(field => availableDataFields.has(field));
@@ -779,6 +782,8 @@ function updateAvailableFields(data) {
 
 // Series key of a value recorded by a script with record(name, …)
 const EXTERNAL_ROOM_PREFIX = 'Raum: ';
+// The setpoint of such a room: "Raum: <name> (Soll)"
+const EXTERNAL_ROOM_SETPOINT_SUFFIX = ' (Soll)';
 
 // Something to draw: rows of the data recording or values scripts recorded
 function hasChartData() {
@@ -798,14 +803,23 @@ function registerExternalFields(series) {
     const isRoom = s => s.name.startsWith(EXTERNAL_ROOM_PREFIX);
     CHART_CATEGORIES['Extern'] = externalSeries.filter(s => !isRoom(s)).map(s => externalField(s.name));
     CHART_CATEGORIES['Räume extern'] = externalSeries.filter(isRoom).map(s => externalField(s.name));
-    externalSeries.forEach((s, i) => {
-        const name = isRoom(s) ? s.name.slice(EXTERNAL_ROOM_PREFIX.length) : s.name;
+    // A room's setpoint like the other setpoints: colour of the room, dotted, in steps
+    const isSetpoint = s => isRoom(s) && s.name.endsWith(EXTERNAL_ROOM_SETPOINT_SUFFIX);
+    const colourIndex = new Map();
+    externalSeries.forEach(s => { if (!isSetpoint(s)) colourIndex.set(s.name, colourIndex.size); });
+    externalSeries.forEach(s => {
+        const setpoint = isSetpoint(s);
+        const own = setpoint ? s.name.slice(0, -EXTERNAL_ROOM_SETPOINT_SUFFIX.length) : s.name;
+        if (!colourIndex.has(own)) colourIndex.set(own, colourIndex.size);
+        const i = colourIndex.get(own);
+        const name = (isRoom(s) ? own.slice(EXTERNAL_ROOM_PREFIX.length) : own) + (setpoint ? ' soll' : '');
         CHART_FIELDS[externalField(s.name)] = {
             label: name + (s.unit ? ' (' + s.unit + ')' : ''),
             name,
             axis: s.unit === '°C' ? 0 : 2,
             color: (i % 8) + 1,
-            dash: i >= 8 ? 'dashed' : 'solid',
+            dash: setpoint ? 'dotted' : (i >= 8 ? 'dashed' : 'solid'),
+            step: setpoint,
             unit: s.unit || '',
             external: true
         };

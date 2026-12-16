@@ -34,6 +34,8 @@ const (
 	// Temperature history of a room in external_values. The colon is not allowed in record() names,
 	// so a script cannot write into a room's history by accident.
 	externalRoomHistoryPrefix = "Raum: "
+	// History of the setpoint: "Raum: name (Soll)". Room names have no brackets, so it is no room of its own.
+	externalRoomSetpointSuffix = " (Soll)"
 )
 
 // LocalHouse is a house without Viessmann devices
@@ -103,23 +105,36 @@ func dewPoint(temperature, humidity float64) float64 {
 	return math.Round(b*gamma/(a-gamma)*10) / 10
 }
 
-// recordRoomHistory stores the temperature of a room as "Raum: name", at most once per sample interval
-// of the data recording (and not at all while it is off)
-func recordRoomHistory(houseID, name string, temperature float64, now time.Time) error {
+// recordRoomHistory stores the temperature of a room as "Raum: name" and its setpoint as "Raum: name (Soll)",
+// each at most once per sample interval of the data recording (and not at all while it is off).
+// temperature and setpoint are float64 or nil (no value, nothing stored).
+func recordRoomHistory(houseID, name string, temperature, setpoint any, now time.Time) error {
 	settings, err := GetTemperatureLogSettings()
 	if err != nil || !settings.Enabled {
 		return nil
 	}
-	key := externalRoomHistoryPrefix + name
-	var last sql.NullString
-	eventDB.QueryRow(`SELECT MAX(timestamp) FROM external_values WHERE house_id = ? AND name = ?`, houseID, key).Scan(&last)
-	if t, err := time.Parse(time.RFC3339, last.String); err == nil {
-		gap := time.Duration(settings.SampleInterval)*time.Minute - 30*time.Second
-		if now.Sub(t) < gap {
-			return nil
+	gap := time.Duration(settings.SampleInterval)*time.Minute - 30*time.Second
+	for _, s := range []struct {
+		key   string
+		value any
+	}{
+		{externalRoomHistoryPrefix + name, temperature},
+		{externalRoomHistoryPrefix + name + externalRoomSetpointSuffix, setpoint},
+	} {
+		value, ok := s.value.(float64)
+		if !ok {
+			continue
+		}
+		var last sql.NullString
+		eventDB.QueryRow(`SELECT MAX(timestamp) FROM external_values WHERE house_id = ? AND name = ?`, houseID, s.key).Scan(&last)
+		if t, err := time.Parse(time.RFC3339, last.String); err == nil && now.Sub(t) < gap {
+			continue
+		}
+		if err := saveExternalValueUnlimited(eventDB, houseID, s.key, "°C", value, now); err != nil {
+			return err
 		}
 	}
-	return saveExternalValueUnlimited(eventDB, houseID, key, "°C", temperature, now)
+	return nil
 }
 
 // scriptTablesIfDatabase opens the database only if it exists already: the navigation and the rooms
@@ -369,10 +384,8 @@ func (rc *scriptRun) setExternalRoom(args []any) (any, error) {
 	}
 	house := rc.device.InstallationID
 	now := rc.now.UTC()
-	if t, ok := values[0].(float64); ok {
-		if err := recordRoomHistory(house, name, t, now); err != nil {
-			return nil, err
-		}
+	if err := recordRoomHistory(house, name, values[0], values[2], now); err != nil {
+		return nil, err
 	}
 	dbMutex.Lock()
 	defer dbMutex.Unlock()
@@ -480,8 +493,9 @@ func scriptRoomFunctions() []scriptFunc {
 				"options: {\"circuit\": \"FBH\", \"valves\": [35, 40], \"hysteresis\": 0.4} = Heizkreis, Ventilöffnungen in % (bis 24 je Raum) " +
 				"und Schaltdifferenz des Thermostats in K (ohne Angabe 0,3): Liegt der Raum weiter unter dem Soll, erscheint die Abweichung " +
 				"in Bernstein und der Raum zählt als „unter Soll“. " +
-				"Bei eingeschalteter Datenaufzeichnung wird die Temperatur je Aufzeichnungstakt als Verlauf \"Raum: name\" gespeichert " +
-				"(Kurve auf der Raumkarte, Verlauf der Heizungsseite unter „Räume extern“, history(\"ext:Raum: name\", …)). " +
+				"Bei eingeschalteter Datenaufzeichnung werden Temperatur und Sollwert je Aufzeichnungstakt als Verlauf \"Raum: name\" und " +
+				"\"Raum: name (Soll)\" gespeichert (Kurve auf der Raumkarte mit dem Soll, Verlauf der Heizungsseite unter „Räume extern“, " +
+				"history(\"ext:Raum: name\", …)); unter „Messwerte“ in der Übersicht erscheinen sie nicht. " +
 				"Nach 30 Minuten ohne Aktualisierung gilt der Raum als veraltet, nach 7 Tagen verschwindet er. Nicht im Testlauf.",
 			Example: "setExternalRoom(\"Wohnzimmer\", 21.4, 48, 21, false, {\"circuit\": \"FBH\", \"valves\": [35, 40]})",
 			Impl:    func(rc *scriptRun, args []any) (any, error) { return rc.setExternalRoom(args) }},

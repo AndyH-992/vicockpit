@@ -168,11 +168,25 @@ func TestLocalHouseHomeAssistantExample(t *testing.T) {
 	if len(rooms) != 2 || rooms[0].RoomName != "Küche" || rooms[0].Humidity != nil || *rooms[1].Humidity != 45 {
 		t.Fatalf("rooms = %+v", rooms)
 	}
-	// With the data recording on, the rooms' temperatures are recorded as "Raum: …" next to the PV
+	// With the data recording on, the rooms' temperatures and setpoints are recorded as "Raum: …" next to the PV
 	series, _ := getExternalSeries(eventDB, "haus-0000abcd", time.Now().Add(-time.Hour), time.Now().Add(time.Minute))
-	if len(series) != 3 || series[0].Name != "PV" || series[0].Points[0][1] != 3120.4 ||
-		series[1].Name != "Raum: Küche" || series[2].Name != "Raum: Wohnzimmer" || series[2].Unit != "°C" {
+	names := []string{}
+	for _, s := range series {
+		names = append(names, s.Name)
+	}
+	if strings.Join(names, "|") != "PV|Raum: Küche|Raum: Küche (Soll)|Raum: Wohnzimmer|Raum: Wohnzimmer (Soll)" ||
+		series[0].Points[0][1] != 3120.4 || series[1].Points[0][1] != 20.1 || series[2].Points[0][1] != 20.5 ||
+		series[4].Unit != "°C" || series[4].Points[0][1] != 21.0 {
 		t.Fatalf("series = %+v", series)
+	}
+
+	// Within the sample interval a second call records nothing more
+	if res := rc.run(code); res.Status != "ok" {
+		t.Fatalf("second run: %+v", res)
+	}
+	again, _ := getExternalSeries(eventDB, "haus-0000abcd", time.Now().Add(-time.Hour), time.Now().Add(time.Minute))
+	if len(again) != 5 || len(again[2].Points) != 1 {
+		t.Fatalf("second run recorded again: %+v", again)
 	}
 
 	// The second example: circuit and valves, dew point from temperature and humidity
