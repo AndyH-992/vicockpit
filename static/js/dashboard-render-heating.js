@@ -446,9 +446,12 @@
                         { history: 'heating_circuit_0_delta_t', historyValue: spreizungResult.spreizung }));
                 }
             }
-            // Solltemperatur (Heizkurve)
-            if (kf.outsideTemp && kf.heatingCurveSlope && kf.heatingCurveShift) {
-                const outsideTemp = kf.outsideTemp.value;
+            // Solltemperatur (Heizkurve): the controller reads its curve at the damped outside temperature
+            const dampedOutside = kf.calculatedOutsideTemp ? unwrapValue(kf.calculatedOutsideTemp.value) : null;
+            const sensorOutside = kf.outsideTemp ? unwrapValue(kf.outsideTemp.value) : null;
+            const curveOutside = typeof dampedOutside === 'number' ? dampedOutside : sensorOutside;
+            if (typeof curveOutside === 'number' && kf.heatingCurveSlope && kf.heatingCurveShift) {
+                const outsideTemp = curveOutside;
                 const slope = kf.heatingCurveSlope.value;
                 const shift = kf.heatingCurveShift.value;
 
@@ -464,14 +467,20 @@
                 const DAR = outsideTemp - roomSetpoint;
                 let targetTemp = roomSetpoint + shift - slope * DAR * (1.4347 + 0.021 * DAR + 247.9 * 1e-6 * DAR * DAR);
 
-                // Cap at max supply temperature if available
+                // Between the min and max supply temperature, as in the heating curve chart
                 const maxSupply = window.heatingCurveData && window.heatingCurveData.maxSupply;
-                if (maxSupply !== null && maxSupply !== undefined && targetTemp > maxSupply) {
+                const minSupply = window.heatingCurveData && window.heatingCurveData.minSupply;
+                if (typeof maxSupply === 'number' && targetTemp > maxSupply) {
                     targetTemp = maxSupply;
+                }
+                if (typeof minSupply === 'number' && targetTemp < minSupply) {
+                    targetTemp = minSupply;
                 }
 
                 water.push(number('Soll nach Heizkurve', formatNum(targetTemp), '°C',
-                    { setpoint: true, title: 'Solltemperatur des Vorlaufs nach der Heizkurve' }));
+                    { setpoint: true, title: 'Solltemperatur des Vorlaufs nach der Heizkurve, bei '
+                        + (typeof dampedOutside === 'number' ? 'gedämpfter Außentemperatur ' : 'Außentemperatur ')
+                        + formatNum(curveOutside) + ' °C' }));
             }
 
             // --- Speicher ---
@@ -1196,7 +1205,7 @@
                 return;
             }
 
-            let {slope, shift, currentOutside, currentSupply, maxSupply, minSupply, roomTempSetpoint} = data;
+            let {slope, shift, currentOutside, outsideDamped, currentSupply, maxSupply, minSupply, roomTempSetpoint} = data;
 
             // Ensure numeric values (unwrap if still objects)
             if (typeof currentSupply === 'object' && currentSupply !== null) {
@@ -1382,7 +1391,10 @@
                     .attr('class', 'hz-curve__now')
                     .attr('cx', x)
                     .attr('cy', y)
-                    .attr('r', 6);
+                    .attr('r', 6)
+                    .append('title')
+                    .text((outsideDamped ? 'Gedämpfte Außentemperatur ' : 'Außentemperatur ') + formatNum(currentOutside) +
+                        ' °C, Vorlauf ' + formatNum(currentSupply) + ' °C');
 
                 const label = svg.append('text')
                     .attr('class', 'hz-curve__nowlabel')

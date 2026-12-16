@@ -46,13 +46,21 @@
                 return 20;
             };
 
+            // The controller reads its heating curve at the damped outside temperature, so the
+            // current point does too; the sensor value only where the API has no damped one
+            const dampedOutside = keyFeatures.calculatedOutsideTemp ? unwrapValue(keyFeatures.calculatedOutsideTemp.value) : null;
+            const sensorOutside = keyFeatures.outsideTemp ? unwrapValue(keyFeatures.outsideTemp.value) : null;
+            const outsideDamped = typeof dampedOutside === 'number';
+            const curveOutside = outsideDamped ? dampedOutside : (typeof sensorOutside === 'number' ? sensorOutside : null);
+
             window.heatingCurveData = {};
 
             // Store data for circuit 0 (backward compatibility)
             window.heatingCurveData[0] = {
                 slope: keyFeatures.heatingCurveSlope ? keyFeatures.heatingCurveSlope.value : null,
                 shift: keyFeatures.heatingCurveShift ? keyFeatures.heatingCurveShift.value : null,
-                currentOutside: keyFeatures.outsideTemp ? keyFeatures.outsideTemp.value : null,
+                currentOutside: curveOutside,
+                outsideDamped,
                 currentSupply: keyFeatures.supplyTemp ? keyFeatures.supplyTemp.value : null,
                 maxSupply: keyFeatures.supplyTempMax ? keyFeatures.supplyTempMax.value : null,
                 minSupply: keyFeatures.supplyTempMin ? keyFeatures.supplyTempMin.value : null,
@@ -116,13 +124,13 @@
                 const operatingProgram = find(`${circuitPrefix}.operating.programs.active`);
 
                 // Unwrap values that might be nested objects
-                const unwrappedOutsideTemp = keyFeatures.outsideTemp ? unwrapValue(keyFeatures.outsideTemp.value) : null;
                 const unwrappedSupplyTemp = circuitSupplyTemp ? unwrapValue(circuitSupplyTemp.value) : null;
 
                 window.heatingCurveData[circuitId] = {
                     slope: findNested(`${circuitPrefix}.heating.curve`, 'slope'),
                     shift: findNested(`${circuitPrefix}.heating.curve`, 'shift'),
-                    currentOutside: typeof unwrappedOutsideTemp === 'number' ? unwrappedOutsideTemp : null,
+                    currentOutside: curveOutside,
+                    outsideDamped,
                     currentSupply: typeof unwrappedSupplyTemp === 'number' ? unwrappedSupplyTemp : null,
                     maxSupply: findNested(`${circuitPrefix}.temperature.levels`, 'max'),
                     minSupply: findNested(`${circuitPrefix}.temperature.levels`, 'min'),
