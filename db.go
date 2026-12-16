@@ -1600,15 +1600,16 @@ func GetConsumptionStats(installationID, gatewayID, deviceID string, startTime, 
 		return nil, fmt.Errorf("database not initialized")
 	}
 
-	dbMutex.RLock()
-	defer dbMutex.RUnlock()
-
-	// Get current sample interval as fallback for old records
+	// Get current sample interval as fallback for old records. Before taking the read lock:
+	// GetTemperatureLogSettings takes it too, and a second RLock hangs for good once a writer waits
 	settings, err := GetTemperatureLogSettings()
 	if err != nil {
 		return nil, fmt.Errorf("failed to get temperature log settings: %v", err)
 	}
 	fallbackInterval := settings.SampleInterval
+
+	dbMutex.RLock()
+	defer dbMutex.RUnlock()
 
 	// Query to get snapshots in time range
 	query := `
@@ -1721,15 +1722,16 @@ func GetHourlyConsumptionBreakdown(installationID, gatewayID, deviceID string, d
 		return nil, fmt.Errorf("database not initialized")
 	}
 
-	dbMutex.RLock()
-	defer dbMutex.RUnlock()
-
-	// Get current sample interval as fallback for old records
+	// Get current sample interval as fallback for old records. Before taking the read lock:
+	// GetTemperatureLogSettings takes it too, and a second RLock hangs for good once a writer waits
 	settings, err := GetTemperatureLogSettings()
 	if err != nil {
 		return nil, fmt.Errorf("failed to get temperature log settings: %v", err)
 	}
 	fallbackInterval := settings.SampleInterval
+
+	dbMutex.RLock()
+	defer dbMutex.RUnlock()
 
 	// Start of day (00:00:00 CET/CEST) to end of day (exclusive: 00:00:00 next day)
 	// Using DefaultLocation which supports both CET and CEST (Europe/Berlin)
@@ -1822,15 +1824,16 @@ func GetDailyConsumptionBreakdown(installationID, gatewayID, deviceID string, st
 		return nil, fmt.Errorf("database not initialized")
 	}
 
-	dbMutex.RLock()
-	defer dbMutex.RUnlock()
-
-	// Get current sample interval as fallback for old records
+	// Get current sample interval as fallback for old records. Before taking the read lock:
+	// GetTemperatureLogSettings takes it too, and a second RLock hangs for good once a writer waits
 	settings, err := GetTemperatureLogSettings()
 	if err != nil {
 		return nil, fmt.Errorf("failed to get temperature log settings: %v", err)
 	}
 	fallbackInterval := settings.SampleInterval
+
+	dbMutex.RLock()
+	defer dbMutex.RUnlock()
 
 	// Normalize to start of day for startDate, exclusive start of next day for endDate
 	// This ensures we get complete days in local time (CET/CEST)
