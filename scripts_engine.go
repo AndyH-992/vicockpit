@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -23,6 +24,9 @@ const (
 	scriptRepeatGuard      = 15 * time.Minute // An identical action is not repeated within this time
 	scriptDataMaxAge       = 30 * time.Minute // Cached live values / snapshots up to this age are used without an API call
 )
+
+// scriptRunTimeout ends a run, also one whose function still waits (a variable for the tests)
+var scriptRunTimeout = 60 * time.Second
 
 // scriptFunc describes a function available in scripts. The documentation is generated from this table.
 type scriptFunc struct {
@@ -65,6 +69,28 @@ type scriptRun struct {
 	actions   []scriptAction
 	state     map[string]any
 	stateSet  map[string]bool
+	finished  func() // Called when the goroutine of the run ends (runScript: the script may start again)
+
+	// What the run has done so far, for run() when it gives up a run whose function still waits. Set by
+	// the goroutine of the run after each function call; logs and actions only grow, so the part
+	// published does not change anymore.
+	mu          sync.Mutex
+	doneLogs    []string
+	doneActions []scriptAction
+	doneState   map[string]any
+}
+
+// publish makes what the run has done so far readable for run() (in the goroutine of the run)
+func (rc *scriptRun) publish(stateChanged bool) {
+	rc.mu.Lock()
+	defer rc.mu.Unlock()
+	rc.doneLogs, rc.doneActions = rc.logs, rc.actions
+	if stateChanged {
+		rc.doneState = make(map[string]any, len(rc.stateSet))
+		for k := range rc.stateSet {
+			rc.doneState[k] = rc.state[k]
+		}
+	}
 }
 
 // scriptRunResult is returned by runScript and stored in the run log
@@ -315,6 +341,13 @@ func (rc *scriptRun) action(fn string, args []any, unchanged bool, h http.Handle
 		a.Status = "dry-run"
 		a.Detail = "würde ausgeführt"
 		return true, nil
+	}
+
+	// Not once the run is given up (time limit, shutdown): its log would not show the command
+	if err := rc.ctx.Err(); err != nil {
+		a.Status = "error"
+		a.Detail = "Lauf abgebrochen"
+		return false, err
 	}
 
 	body["accountId"] = rc.device.AccountID
@@ -842,6 +875,7 @@ func scriptCompileOptions(rc *scriptRun) []expr.Option {
 			if err := rc.ctx.Err(); err != nil {
 				return nil, err
 			}
+			defer rc.publish(f.Name == "set")
 			return f.Impl(rc, params)
 		}))
 	}
@@ -854,15 +888,39 @@ func validateScript(code string) error {
 	return err
 }
 
+// Scripts with a run that has not ended yet, also one given up at the time limit while a function
+// still waits: such a script does not start again before, so it hangs once and not once a minute
+var (
+	scriptActiveRuns   = map[string]bool{}
+	scriptActiveRunsMu sync.Mutex
+)
+
 // runScript executes a script for its device. In a dry run no actions are executed and no state is stored.
 func runScript(ctx context.Context, scriptID string, device scriptDevice, code string, dryRun bool) *scriptRunResult {
 	start := time.Now()
-	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, scriptRunTimeout)
 	defer cancel()
 
 	rc := &scriptRun{
 		ctx: ctx, scriptID: scriptID, device: device, dryRun: dryRun, now: time.Now(),
 		state: map[string]any{}, stateSet: map[string]bool{},
+	}
+	if scriptID != "" && !dryRun {
+		scriptActiveRunsMu.Lock()
+		busy := scriptActiveRuns[scriptID]
+		if !busy {
+			scriptActiveRuns[scriptID] = true
+		}
+		scriptActiveRunsMu.Unlock()
+		if busy {
+			return &scriptRunResult{Status: "error", Error: "Der vorige Lauf dieses Skripts ist noch nicht beendet, dieser Lauf wurde übersprungen",
+				Logs: []string{}, Actions: []scriptAction{}, Duration: "0s"}
+		}
+		rc.finished = func() {
+			scriptActiveRunsMu.Lock()
+			delete(scriptActiveRuns, scriptID)
+			scriptActiveRunsMu.Unlock()
+		}
 	}
 	if scriptID != "" {
 		rc.state = scriptLoadState(scriptID)
@@ -872,13 +930,69 @@ func runScript(ctx context.Context, scriptID string, device scriptDevice, code s
 	return res
 }
 
+// scriptStopped is the error of a run that ran out of time or was ended (shutdown, request gone)
+func scriptStopped(ctx context.Context) error {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return fmt.Errorf("Zeitlimit von %d Sekunden überschritten, Lauf abgebrochen", int(scriptRunTimeout.Seconds()))
+	}
+	return errors.New("Lauf abgebrochen")
+}
+
 func (rc *scriptRun) run(code string) *scriptRunResult {
 	dryRun := rc.dryRun
 	scriptID := rc.scriptID
 	res := &scriptRunResult{DryRun: dryRun}
-	program, err := expr.Compile(code, scriptCompileOptions(rc)...)
-	if err == nil {
-		res.Result, err = expr.Run(program, map[string]any{})
+
+	// The script runs in a goroutine of its own: expr does not know the context, and a function may
+	// wait for a lock or the cloud. When the time is up, the run ends with what it has done so far;
+	// the goroutine stops at the next function call.
+	type outcome struct {
+		result any
+		err    error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		var o outcome
+		defer func() {
+			if p := recover(); p != nil {
+				o = outcome{err: fmt.Errorf("interner Fehler: %v", p)}
+			}
+			if rc.finished != nil {
+				rc.finished()
+			}
+			done <- o
+		}()
+		program, err := expr.Compile(code, scriptCompileOptions(rc)...)
+		if err == nil {
+			o.result, err = expr.Run(program, map[string]any{})
+		}
+		o.err = err
+	}()
+
+	var err error
+	var logs []string
+	var actions []scriptAction
+	var state map[string]any
+	select {
+	case o := <-done:
+		res.Result, err = o.result, o.err
+		if err != nil && rc.ctx.Err() != nil {
+			err = scriptStopped(rc.ctx)
+		}
+		logs, actions = rc.logs, rc.actions
+		if len(rc.stateSet) > 0 {
+			state = map[string]any{}
+			for k := range rc.stateSet {
+				state[k] = rc.state[k]
+			}
+		}
+	case <-rc.ctx.Done():
+		err = scriptStopped(rc.ctx)
+		rc.mu.Lock()
+		logs = append([]string(nil), rc.doneLogs...)
+		actions = append([]scriptAction(nil), rc.doneActions...)
+		state = rc.doneState
+		rc.mu.Unlock()
 	}
 	if err != nil {
 		res.Status = "error"
@@ -887,17 +1001,14 @@ func (rc *scriptRun) run(code string) *scriptRunResult {
 		res.Status = "ok"
 	}
 
-	if len(rc.stateSet) > 0 {
-		res.State = map[string]any{}
-		for k := range rc.stateSet {
-			res.State[k] = rc.state[k]
-		}
+	if state != nil {
+		res.State = state
 		if !dryRun && scriptID != "" {
 			scriptSaveState(scriptID, res.State)
 		}
 	}
-	res.Logs = rc.logs
-	res.Actions = rc.actions
+	res.Logs = logs
+	res.Actions = actions
 	if res.Logs == nil {
 		res.Logs = []string{}
 	}

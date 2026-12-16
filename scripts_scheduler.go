@@ -13,7 +13,13 @@ import (
 var (
 	scriptCron   *cron.Cron
 	scriptCronMu sync.Mutex
+
+	// Context of scheduled and manual runs: ended on shutdown, so that running scripts stop at once
+	scriptRunCtx, scriptRunCancel = context.WithCancel(context.Background())
 )
+
+// scriptStopWait is how long the shutdown waits for running scripts to record their run
+const scriptStopWait = 5 * time.Second
 
 // StartScriptScheduler starts the scheduler if a database already exists (no new database is created for it)
 func StartScriptScheduler() {
@@ -28,12 +34,18 @@ func StartScriptScheduler() {
 	reloadScriptScheduler()
 }
 
-// StopScriptScheduler stops the scheduler and waits for running scripts
+// StopScriptScheduler stops the scheduler, ends running scripts and waits a little for them to record
+// their run. A script stuck in a function no longer holds up the shutdown.
 func StopScriptScheduler() {
+	scriptRunCancel()
 	scriptCronMu.Lock()
 	defer scriptCronMu.Unlock()
 	if scriptCron != nil {
-		<-scriptCron.Stop().Done()
+		select {
+		case <-scriptCron.Stop().Done():
+		case <-time.After(scriptStopWait):
+			log.Printf("Script scheduler: running scripts did not end within %s, not waiting for them", scriptStopWait)
+		}
 		scriptCron = nil
 	}
 }
@@ -80,7 +92,7 @@ func executeScript(id, trigger string) *scriptRunResult {
 		log.Printf("Script %s: %v", id, err)
 		return &scriptRunResult{Status: "error", Error: err.Error(), Logs: []string{}, Actions: []scriptAction{}}
 	}
-	res := runScript(context.Background(), s.ID, s.scriptDevice, s.Code, false)
+	res := runScript(scriptRunCtx, s.ID, s.scriptDevice, s.Code, false)
 	scriptRecordRun(s, trigger, res)
 	for _, a := range res.Actions {
 		if a.Status == "executed" || a.Status == "error" {

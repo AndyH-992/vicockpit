@@ -219,3 +219,65 @@ func TestScriptHistoryMedian(t *testing.T) {
 		t.Error("median of a text column should fail")
 	}
 }
+
+// A function that waits for a lock does not hold the run past its time limit: the run ends with what it
+// has done so far, the script does not start again while the hanging run is still there
+func TestScriptTimeoutEndsWaitingRun(t *testing.T) {
+	withTestEventDB(t)
+	old := scriptRunTimeout
+	scriptRunTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { scriptRunTimeout = old })
+
+	// outsideTemp() reads the features cache and waits for its lock
+	featuresCacheMutex.Lock()
+	locked := true
+	defer func() {
+		if locked {
+			featuresCacheMutex.Unlock()
+		}
+	}()
+
+	device := scriptDevice{AccountID: "nobody", InstallationID: "i", GatewaySerial: "gw", DeviceID: "0"}
+	start := time.Now()
+	res := runScript(context.Background(), "s-timeout", device, `log("vorher"); set("a", 1); outsideTemp()`, false)
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("run took %s", took)
+	}
+	if res.Status != "error" || !strings.Contains(res.Error, "Zeitlimit") {
+		t.Fatalf("status %q, error %q", res.Status, res.Error)
+	}
+	if len(res.Logs) != 1 || res.Logs[0] != "vorher" {
+		t.Errorf("logs %v", res.Logs)
+	}
+	if res.State["a"] != 1 {
+		t.Errorf("state %v", res.State)
+	}
+
+	if res := runScript(context.Background(), "s-timeout", device, `1`, false); res.Status != "error" || !strings.Contains(res.Error, "noch nicht beendet") {
+		t.Fatalf("second run: status %q, error %q", res.Status, res.Error)
+	}
+	// A dry run is not held up by it
+	if res := runScript(context.Background(), "s-timeout", device, `2`, true); res.Status != "ok" {
+		t.Fatalf("dry run: status %q, error %q", res.Status, res.Error)
+	}
+
+	featuresCacheMutex.Unlock()
+	locked = false
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		scriptActiveRunsMu.Lock()
+		busy := scriptActiveRuns["s-timeout"]
+		scriptActiveRunsMu.Unlock()
+		if !busy {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("hanging run did not end after the lock was free")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// The state set before the time limit was stored (it comes back from JSON as float64)
+	if res := runScript(context.Background(), "s-timeout", device, `get("a")`, false); res.Status != "ok" || res.Result != float64(1) {
+		t.Fatalf("after the hang: status %q, error %q, result %v", res.Status, res.Error, res.Result)
+	}
+}
