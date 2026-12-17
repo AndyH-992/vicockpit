@@ -648,19 +648,31 @@ function renderGasBoilerVisual(kf) {
     const modulation = num(kf.burnerModulation);
     const burnerOn = raw('heating.burners.0', 'active') === true || (modulation || 0) > 0;
     const pumpStatus = raw('heating.boiler.pumps.internal', 'status');
-    const pumpOn = pumpStatus === 'on' || (num(kf.pumpInternal) || 0) > 0 || burnerOn;
+    // The Vitodens 200 reports only the pump's target, not its current speed
+    const pumpCurrent = num(kf.pumpInternal);
+    const pumpTarget = raw('heating.boiler.pumps.internal.target', 'value');
+    const pumpPercent = pumpCurrent !== null ? pumpCurrent : (typeof pumpTarget === 'number' ? pumpTarget : null);
+    const pumpSeries = pumpCurrent !== null ? 'internal_pump_current' : (pumpPercent !== null ? 'internal_pump_target' : '');
+    const pumpOn = pumpStatus === 'on' || (pumpPercent || 0) > 0 || burnerOn;
+    // Return temperature and flow of the flow sensor: so far only the Vitodens 300-W has it
+    const flowSensorReturn = raw('heating.sensors.temperature.allengra', 'value');
+    const gasDay = raw('heating.gas.consumption.total', 'day');
+    const gasToday = Array.isArray(gasDay) && typeof gasDay[0] === 'number' ? gasDay[0] : null;
     const dhwCharging = typeof isDhwCharging === 'function' && isDhwCharging(kf);
     const starts = raw('heating.burners.0.statistics', 'starts');
     const hours = raw('heating.burners.0.statistics', 'hours');
     const separator = raw('heating.sensors.temperature.hydraulicSeparator', 'value');
     const v = {
         outside: num(kf.outsideTemp),
+        dampedOutside: num(kf.calculatedOutsideTemp),
         boiler: num(kf.boilerTemp),
         circuitSupply: num(kf.supplyTemp),
-        returnTemp: num(kf.returnTemp),
+        returnTemp: num(kf.returnTemp) !== null ? num(kf.returnTemp) : (typeof flowSensorReturn === 'number' ? flowSensorReturn : null),
+        flow: num(kf.volumetricFlow),
         pressure: num(kf.pressure),
         dhw: num(kf.dhwTemp),
     };
+    const returnSeries = num(kf.returnTemp) !== null ? 'return_temp' : '';
     const dhwExists = v.dhw !== null;
     const hasSeparator = typeof separator === 'number';
 
@@ -696,10 +708,12 @@ function renderGasBoilerVisual(kf) {
             ${[110, 140, 170, 200, 230].map(x => flame(x, 284, 0.9)).join('')}
             <rect class="hz-plant__part" x="92" y="300" width="156" height="8" rx="3"/>
         </g>
+        ${spot(26, 76, 'Gas heute', amount(gasToday, 'm³'), { title: 'Gasverbrauch heute, Heizen und Warmwasser' })}
         ${spot(26, 336, 'Brenner', burnerText, { series: 'burner_modulation', title: 'Brenner' + (modulation !== null ? ', Modulation' : '') })}
         ${statistics ? `<text class="hz-plant__label" x="26" y="384"><title>Brennerstarts und Betriebsstunden</title>${statistics}</text>` : ''}`;
 
     const right = hasSeparator ? 480 : 308;
+    const pumpText = pumpOn ? ((pumpPercent || 0) > 0 ? amount(pumpPercent, '%', 0) : 'an') : 'aus';
     const water = `
         ${hasSeparator ? `
             ${pipe('M308,100 H452', supply, pumpOn)}
@@ -715,12 +729,15 @@ function renderGasBoilerVisual(kf) {
         ${pipe(`M${circuitX},290 V340 H${right}`, toCircuit ? back : '', toCircuit)}
         ${dhwExists ? pipe(`M${dhwX},290 V340 H${circuitX}`, toDhw ? back : '', toDhw) : ''}
         ${pumpSymbol(360, 340, pumpOn, 'Kesselpumpe ' + (pumpOn ? 'an' : 'aus'))}
-        ${spot(360, 372, 'Pumpe', pumpOn ? 'an' : 'aus', { align: 'middle', title: 'Kesselpumpe' })}
+        ${spot(360, 372, 'Pumpe', pumpText, {
+            align: 'middle', series: pumpSeries, title: 'Kesselpumpe' + (pumpCurrent === null && pumpPercent !== null ? ', Sollwert' : '') })}
+        ${spot(320, 250, 'Volumenstrom', amount(v.flow, 'l/h', 0), { series: 'volumetric_flow', title: 'Volumenstrom im Kesselkreis' })}
         ${tank(circuitX, 'Heizkreis', v.circuitSupply, 'heating_circuit_0_supply_temp', toCircuit && burnerOn ? 'on' : '', '')}
         ${dhwExists ? tank(dhwX, 'Warmwasser', v.dhw, 'dhw_temp', dhwCharging ? 'on' : '', dhwCharging ? 'lädt' : '') : ''}
-        ${spot(320, 66, 'Kessel', amount(v.boiler, '°C'), { series: 'boiler_temp', title: 'Kesseltemperatur (Vorlauf)' })}
-        ${spot(320, 296, 'Rücklauf', amount(v.returnTemp, '°C'), { series: 'return_temp', title: 'Rücklauftemperatur' })}
+        ${spot(320, 66, 'Vorlauf', amount(v.boiler, '°C'), { series: 'boiler_temp', title: 'Vorlauftemperatur Gas-Brennwertgerät (Kessel)' })}
+        ${spot(320, 296, 'Rücklauf', amount(v.returnTemp, '°C'), { series: returnSeries, title: 'Rücklauftemperatur' })}
         ${spot(872, 66, 'Außen', amount(v.outside, '°C'), { align: 'end', series: 'outside_temp', title: 'Außentemperatur' })}
+        ${spot(872, 104, 'Außen gedämpft', amount(v.dampedOutside, '°C'), { align: 'end', series: 'calculated_outside_temp', title: 'Gedämpfte Außentemperatur, nach ihr richtet sich die Heizkurve' })}
         ${spot(872, 372, 'Druck', amount(v.pressure, 'bar'), { align: 'end', series: 'pressure_supply', title: 'Anlagendruck' })}`;
 
     const label = 'Anlagenschema, Gas-Brennwertgerät: Brenner ' + (burnerOn ? 'an' : 'aus') +
