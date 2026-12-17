@@ -459,8 +459,8 @@ function renderRefrigerantCircuitVisual(kf, schema) {
         ${spot(726, 226, 'Thermische Leistung', amount(thermalKW, 'kW', 2), { align: 'end', series: 'thermal_power', title: 'Thermische Leistung, berechnet' })}
         ${spot(726, thermalKW === null ? 226 : 264, 'Elektrische Leistung', electricW === null ? null : (electricW < 1000 ? amount(electricW, 'W', 0) : amount(electricW / 1000, 'kW', 2)), {
             align: 'end', series: 'compressor_power', title: 'Elektrische Leistung Verdichter' + (correctionFactor !== 1 ? `, korrigiert mit Faktor ${factorText}` : '') })}
-        ${spot(726, 302, 'COP', cop === null ? null : amount(cop, '', 2), {
-            align: 'end', series: 'cop', title: 'Momentane Arbeitszahl (COP): thermische geteilt durch elektrische Leistung' + (correctionFactor !== 1 ? `, elektrische Leistung korrigiert mit Faktor ${factorText}` : '') })}`;
+        ${spot(726, 302, 'Arbeitszahl momentan', cop === null ? null : amount(cop, '', 2), {
+            align: 'end', series: 'cop', title: 'Momentane Arbeitszahl: thermische geteilt durch elektrische Leistung' + (correctionFactor !== 1 ? `, elektrische Leistung korrigiert mit Faktor ${factorText}` : '') })}`;
 
     // Monoblock: a field behind fans, evaporator and the whole refrigerant circuit up to the condenser
     // marks the outdoor unit; the water side right of it is in the house

@@ -38,7 +38,7 @@
     const EXAMPLES = [
         { icon: 'pulse', text: 'Wie oft hat meine Wärmepumpe in den letzten 14 Tagen pro Tag getaktet, und welche Einstellungen könnten wir ändern, um weniger Takte zu haben?' },
         { icon: 'water', text: 'Wie viel Energie würde ich voraussichtlich sparen, wenn ich das Warmwasser 1 °C kühler einstelle?' },
-        { icon: 'chart', text: 'Zeig mir Stromverbrauch, Wärme und COP der letzten 30 Tage pro Tag als Diagramm.' },
+        { icon: 'chart', text: 'Zeig mir Stromverbrauch, Wärme und Arbeitszahl der letzten 30 Tage pro Tag als Diagramm.' },
         { icon: 'events', text: 'Welche Fehler- und Statusmeldungen gab es im letzten Monat, und was bedeuten sie?' },
     ];
 
