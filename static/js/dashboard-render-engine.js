@@ -408,6 +408,7 @@
                 bufferTemp: find(['heating.buffer.sensors.temperature.main', 'heating.bufferCylinder.sensors.temperature.main']),
                 bufferTempTop: find(['heating.buffer.sensors.temperature.top', 'heating.bufferCylinder.sensors.temperature.top']),
                 boilerTemp: find(window.ViCockpit.POWER_FEATURES.boilerTemp),
+                commonSupplyTemp: find(window.ViCockpit.POWER_FEATURES.commonSupplyTemp),
                 roomTemp: find(['heating.circuits.0.sensors.temperature.room']),
                 circuitTemp: find(['heating.circuits.0.temperature']),
 

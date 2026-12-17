@@ -234,3 +234,40 @@ func TestSnapshotGridRodBurnerDiagnosis(t *testing.T) {
 		}
 	}
 }
+
+// TestSnapshotSpreadCommonSupply: with a buffer the common supply comes first, the secondary circuit while a
+// second heat generator heats, stand-ins for the common supply only if warmer (#329)
+func TestSnapshotSpreadCommonSupply(t *testing.T) {
+	str := func(v string) map[string]any {
+		return map[string]any{"value": map[string]any{"type": "string", "value": v}}
+	}
+	deltaT := func(name string, extra []Feature, want float64) {
+		t.Helper()
+		list := append([]Feature{
+			{Feature: "heating.sensors.temperature.return", Properties: value(30.0)},
+			{Feature: "heating.secondaryCircuit.sensors.temperature.supply", Properties: value(34.0)},
+			{Feature: "heating.sensors.volumetricFlow.allengra", Properties: value(1000.0)},
+		}, extra...)
+		s := extractTemperatureSnapshot(parseFeatures(list, "inst", "gw", "0"), "inst", "gw", "0", &Account{ID: "a", Name: "A"})
+		if s == nil || s.HeatingCircuit0DeltaT == nil {
+			t.Fatalf("%s: no spread", name)
+		}
+		if got := *s.HeatingCircuit0DeltaT; got < want-1e-9 || got > want+1e-9 {
+			t.Errorf("%s: spread %v, want %v", name, got, want)
+		}
+	}
+	commonSupply := func(v float64) Feature {
+		return Feature{Feature: "heating.boiler.sensors.temperature.commonSupply", Properties: value(v)}
+	}
+	status := func(v string) Feature {
+		return Feature{Feature: "heating.secondaryHeatGenerator.status", Properties: str(v)}
+	}
+
+	deltaT("common supply warmer", []Feature{commonSupply(35.0), status("standby")}, 5)
+	deltaT("common supply colder", []Feature{commonSupply(33.5)}, 3.5)
+	deltaT("heating rod or gas heats", []Feature{commonSupply(36.0), status("heating")}, 4)
+	deltaT("stand-in colder", []Feature{{Feature: "heating.boiler.temperature", Properties: value(20.0)}}, 4)
+	deltaT("stand-in warmer", []Feature{{Feature: "heating.boiler.temperature", Properties: value(35.0)}}, 5)
+	deltaT("stand-in before common supply", []Feature{
+		{Feature: "heating.boiler.temperature", Properties: value(50.0)}, commonSupply(33.0)}, 3)
+}

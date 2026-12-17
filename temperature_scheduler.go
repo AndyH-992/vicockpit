@@ -461,6 +461,7 @@ type powerFallbacks struct {
 	systemPowerW           *float64 // heating.power.consumption.current
 	systemHeatProductionKW *float64 // heating.heat.production.current
 	cooling                bool     // heating.secondaryCircuit.operation.state currentValue == "cooling"
+	commonSupply           bool     // BoilerTemp is heating.boiler.sensors.temperature.commonSupply, not a stand-in
 }
 
 // extractFeatureIntoSnapshot extracts a single feature into the snapshot
@@ -534,7 +535,10 @@ func extractFeatureIntoSnapshot(feature Feature, snapshot *TemperatureSnapshot, 
 
 	// dashboard: boilerTemp: find(['heating.boiler.sensors.temperature.commonSupply', 'heating.boiler.temperature.current', 'heating.boiler.temperature']),
 	case "heating.boiler.sensors.temperature.commonSupply":
-		snapshot.BoilerTemp = getFloatValue(feature.Properties)
+		if v := getFloatValue(feature.Properties); v != nil {
+			snapshot.BoilerTemp = v
+			fallbacks.commonSupply = true
+		}
 	// Fallbacks
 	case "heating.boiler.temperature.current":
 		if snapshot.BoilerTemp == nil {
@@ -942,6 +946,13 @@ func getPumpStatus(properties map[string]interface{}) *bool {
 	return nil
 }
 
+// secondaryHeatGeneratorHeats tells from heating.secondaryHeatGenerator.status whether the second heat
+// generator (heating rod, gas boiler of a hybrid) heats right now; like the heating page, every status
+// but off and standby counts
+func secondaryHeatGeneratorHeats(status *string) bool {
+	return status != nil && *status != "" && *status != "off" && *status != "standby"
+}
+
 // calculateDerivedValues computes thermal power from flow and temperature
 // Uses the same logic as the dashboard for consistency
 func calculateDerivedValues(snapshot *TemperatureSnapshot, fallbacks *powerFallbacks) {
@@ -990,11 +1001,17 @@ func calculateDerivedValues(snapshot *TemperatureSnapshot, fallbacks *powerFallb
 
 				deltaT = *supplyTemp - *returnTemp
 
-				// Fallback für 250-A und ähnliche Anlagen: Bei manchen Anlagentypen liefert
-				// die API die "gemeinsame Vorlauftemperatur" statt der höchsten Temperatur.
-				// Verwende BoilerTemp wenn diese höher ist als supplyTemp.
+				// 250-A and similar (#108, #329): with a buffer the common supply of the heat generators
+				// follows the water in every mode, heating and hot water, the secondary circuit's sensor
+				// not in every system. So it comes first, except while a second heat generator (heating
+				// rod, gas boiler of a hybrid) heats: its heat is in the common supply, the secondary
+				// circuit holds only the heat pump's. The boiler temperatures standing in for the common
+				// supply on other devices count only if warmer, as before.
 				if snapshot.BoilerTemp != nil {
-					if *snapshot.BoilerTemp > *supplyTemp {
+					commonSupplyFirst := hasHotWaterBuffer && fallbacks.commonSupply
+					secondaryOnly := commonSupplyFirst && snapshot.HPSecondaryCircuitSupplyTemp != nil &&
+						secondaryHeatGeneratorHeats(snapshot.SecondaryHeatGeneratorStatus)
+					if !secondaryOnly && (commonSupplyFirst || *snapshot.BoilerTemp > *supplyTemp) {
 						supplyTemp = snapshot.BoilerTemp
 						deltaT = *supplyTemp - *returnTemp
 					}

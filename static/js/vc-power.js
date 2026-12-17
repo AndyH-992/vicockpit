@@ -10,6 +10,8 @@
         secondarySupplyTemp: ['heating.secondaryCircuit.sensors.temperature.supply'],     // Vorlauf von der ODU zur IDU
         returnTemp: ['heating.sensors.temperature.return'],                               // Rücklauf IDU = Zulauf Wärmetauscher ODU
         boilerTemp: ['heating.boiler.sensors.temperature.commonSupply', 'heating.boiler.temperature.current', 'heating.boiler.temperature'],
+        commonSupplyTemp: ['heating.boiler.sensors.temperature.commonSupply'],                // gemeinsamer Vorlauf der Wärmeerzeuger
+        secondaryHeatGeneratorStatus: ['heating.secondaryHeatGenerator.status'],           // Heizstab bzw. Gas beim Hybrid
         compressorPower: ['heating.inverters.0.sensors.power.output'],
         compressorPowerConsumptionCurrent: ['heating.compressors.0.power.consumption.current'],
         compressorHeatProductionCurrent: ['heating.compressors.0.heat.production.current'],
@@ -27,13 +29,22 @@
         return 1000 - 0.3 * tempC;
     }
 
+    // Whether the second heat generator (heating rod, gas boiler of a hybrid) heats right now, from
+    // heating.secondaryHeatGenerator.status; like the heating page, every status but off and standby counts
+    function secondaryHeatGeneratorHeats(kf) {
+        const status = kf.secondaryHeatGeneratorStatus ? unwrap(kf.secondaryHeatGeneratorStatus.value) : null;
+        return typeof status === 'string' && status !== '' && status !== 'off' && status !== 'standby';
+    }
+
     // Spread for all parts of the heating page and the overview: secondary circuit (ODU, with buffer)
-    // or heating circuit (IDU, without buffer), the common supply if it is warmer (e.g. 250-A with buffer)
+    // or heating circuit (IDU, without buffer); with a buffer the common supply of the heat generators
+    // instead (e.g. 250-A), without one the common supply if it is warmer
     function spread(kf, hasHotWaterBuffer) {
         let spreizung = null;
         let supplyTemp = null;
         let returnTemp = null;
         let usedBoilerFallback = false;
+        let fromSecondary = false;
         let label = 'Spreizung';
 
         // default to ODU secondary circuit
@@ -45,6 +56,7 @@
                 supplyTemp = supplyVal;
                 returnTemp = returnVal;
                 label = 'Spreizung Sekundärkreis';
+                fromSecondary = true;
             }
         }
         // No secondary supply, or a system without buffer: the heating circuit (circuit 0)
@@ -57,14 +69,23 @@
                     supplyTemp = supplyVal;
                     returnTemp = returnVal;
                     label = 'Spreizung Heizkreis';
+                    fromSecondary = false;
                 }
             }
         }
 
-        // 250-A and similar: the heat generator's supply if it is warmer than the supply used so far
+        // 250-A and similar (#108, #329): with a buffer the common supply of the heat generators follows the
+        // water in every mode, heating and hot water, the secondary circuit's sensor not in every system. So it
+        // comes first, except while a second heat generator (heating rod, gas boiler of a hybrid) heats: its heat
+        // is in the common supply, the secondary circuit holds only the heat pump's. The boiler temperatures
+        // standing in for the common supply on other devices count only if warmer, as before.
+        // Same rule as calculateDerivedValues in temperature_scheduler.go.
         if (kf.boilerTemp && supplyTemp !== null && returnTemp !== null) {
-            const boilerVal = unwrap(kf.boilerTemp.value);
-            if (typeof boilerVal === 'number' && boilerVal > supplyTemp) {
+            const commonSupply = kf.commonSupplyTemp ? unwrap(kf.commonSupplyTemp.value) : null;
+            const commonSupplyFirst = hasHotWaterBuffer != false && typeof commonSupply === 'number';
+            const secondaryOnly = commonSupplyFirst && fromSecondary && secondaryHeatGeneratorHeats(kf);
+            const boilerVal = commonSupplyFirst ? commonSupply : unwrap(kf.boilerTemp.value);
+            if (typeof boilerVal === 'number' && !secondaryOnly && (commonSupplyFirst || boilerVal > supplyTemp)) {
                 spreizung = boilerVal - returnTemp;
                 supplyTemp = boilerVal;
                 usedBoilerFallback = true;
