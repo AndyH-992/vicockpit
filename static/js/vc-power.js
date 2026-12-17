@@ -38,13 +38,14 @@
 
     // Spread for all parts of the heating page and the overview: secondary circuit (ODU, with buffer)
     // or heating circuit (IDU, without buffer); with a buffer the common supply of the heat generators
-    // instead (e.g. 250-A), without one the common supply if it is warmer
+    // instead (e.g. 250-A). Same rule as calculateDerivedValues in temperature_scheduler.go.
     function spread(kf, hasHotWaterBuffer) {
         let spreizung = null;
         let supplyTemp = null;
         let returnTemp = null;
         let usedBoilerFallback = false;
         let fromSecondary = false;
+        let fromCircuit = false;
         let label = 'Spreizung';
 
         // default to ODU secondary circuit
@@ -70,6 +71,7 @@
                     returnTemp = returnVal;
                     label = 'Spreizung Heizkreis';
                     fromSecondary = false;
+                    fromCircuit = true;
                 }
             }
         }
@@ -79,8 +81,8 @@
         // comes first, except while a second heat generator (heating rod, gas boiler of a hybrid) heats: its heat
         // is in the common supply, the secondary circuit holds only the heat pump's. The boiler temperatures
         // standing in for the common supply on other devices count only if warmer, as before.
-        // Same rule as calculateDerivedValues in temperature_scheduler.go.
-        if (kf.boilerTemp && supplyTemp !== null && returnTemp !== null) {
+        // Without a buffer the heating circuit's supply stays, as the recorded values always had it (#329).
+        if (kf.boilerTemp && supplyTemp !== null && returnTemp !== null && !(hasHotWaterBuffer == false && fromCircuit)) {
             const commonSupply = kf.commonSupplyTemp ? unwrap(kf.commonSupplyTemp.value) : null;
             const commonSupplyFirst = hasHotWaterBuffer != false && typeof commonSupply === 'number';
             const secondaryOnly = commonSupplyFirst && fromSecondary && secondaryHeatGeneratorHeats(kf);
