@@ -369,8 +369,8 @@
                                 ${uiField('Drehzahl Maximum (U/min)', `<input type="number" class="vc-input" id="rpmMax" value="${currentMax}">`)}
                             </div>
                             ${uiField('Leistungskorrekturfaktor',
-                                `<input type="number" class="vc-input" id="powerCorrectionFactor" value="${correctionFactor.toFixed(2)}" step="0.01" min="0.01" max="10.00">`,
-                                'Korrigiert die Leistungsanzeige und die COP-Berechnung (Leistung × Faktor). Standard: 1.00')}
+                                `<input type="number" class="vc-input" id="powerCorrectionFactor" value="${correctionFactor.toFixed(4).replace(/(\.\d{2}\d*?)0+$/, '$1')}" step="0.0001" min="0.01" max="10.00">`,
+                                'Korrigiert die Leistungsanzeige und die COP-Berechnung (Leistung × Faktor), bis zu vier Nachkommastellen. Standard: 1.00')}
                         `)}
 
                         ${group('Kosten', uiField('Strompreis (€/kWh)',

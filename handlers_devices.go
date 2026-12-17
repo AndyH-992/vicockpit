@@ -282,7 +282,7 @@ func deviceSettingsSetHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	logMsg := fmt.Sprintf("Device settings saved for %s (account: %s): min=%d, max=%d, powerCorrectionFactor=%.2f, electricityPrice=%.2f",
+	logMsg := fmt.Sprintf("Device settings saved for %s (account: %s): min=%d, max=%d, powerCorrectionFactor=%.4f, electricityPrice=%.2f",
 		deviceKey, req.AccountID, req.CompressorRpmMin, req.CompressorRpmMax, settings.CompressorPowerCorrectionFactor, settings.ElectricityPrice)
 	if req.UseAirIntakeTemperatureLabel != nil {
 		logMsg += fmt.Sprintf(", useAirIntakeLabel=%v", *req.UseAirIntakeTemperatureLabel)

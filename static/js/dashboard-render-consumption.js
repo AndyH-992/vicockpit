@@ -303,15 +303,18 @@ function consumptionLoadingHtml() {
 }
 
 /**
- * Apply compressor power correction factor to consumption stats
- * This corrects electricity consumption values and recalculates COP
+ * Apply the compressor power correction factor to consumption stats, and
+ * compute every coefficient of performance as heat divided by electricity.
+ * The server's avg_cop is the mean of the momentary values: each snapshot
+ * weighs the same whatever the power, and defrosting is left out, so it
+ * comes out too high (#329).
  */
 function applyPowerCorrectionFactor(stats, deviceInfo) {
-    if (!stats || !deviceInfo) return stats;
+    if (!stats) return stats;
 
     // Get correction factor from device settings (default: 1.0 = no correction)
     let correctionFactor = 1.0;
-    if (window.deviceSettingsCache) {
+    if (deviceInfo && window.deviceSettingsCache) {
         const deviceKey = `${deviceInfo.installationId}_${deviceInfo.deviceId}`;
         const settings = window.deviceSettingsCache[deviceKey];
         if (settings && settings.powerCorrectionFactor) {
@@ -319,29 +322,19 @@ function applyPowerCorrectionFactor(stats, deviceInfo) {
         }
     }
 
-    // If no correction needed, return original stats
-    if (correctionFactor === 1.0) {
-        return stats;
-    }
-
     // Create a deep copy to avoid modifying the original
     const corrected = JSON.parse(JSON.stringify(stats));
 
-    // Apply correction to main stats
-    corrected.electricity_kwh *= correctionFactor;
+    const correctPoint = point => {
+        const electricity = (point.electricity_kwh || 0) * correctionFactor;
+        return {
+            ...point,
+            electricity_kwh: electricity,
+            avg_cop: electricity > 0 ? (point.thermal_kwh || 0) / electricity : 0
+        };
+    };
 
-    // Recalculate COP: COP = Thermal / Electrical
-    if (corrected.electricity_kwh > 0) {
-        corrected.avg_cop = corrected.thermal_kwh / corrected.electricity_kwh;
-    }
-
-    const correctPoint = point => ({
-        ...point,
-        electricity_kwh: point.electricity_kwh * correctionFactor,
-        avg_cop: point.electricity_kwh * correctionFactor > 0
-            ? point.thermal_kwh / (point.electricity_kwh * correctionFactor)
-            : 0
-    });
+    Object.assign(corrected, correctPoint(corrected));
 
     // Apply correction to hourly and daily breakdown
     if (corrected.hourly_breakdown) {
@@ -482,10 +475,7 @@ function renderConsumptionStats(stats, period, deviceInfo, customDate = null) {
 
     const costs = stats.electricity_kwh * electricityPrice;
 
-    // Calculate efficiency
-    const efficiency = stats.thermal_kwh > 0 ? (stats.thermal_kwh / stats.electricity_kwh) : 0;
-
-    // The lamp of the coefficient of performance: 4 and more good, 3 and more medium, below that poor
+    // The lamp of the coefficient of performance (heat divided by electricity): 4 and more good, 3 and more medium, below that poor
     let copLamp = '';
     if (stats.avg_cop >= 4) copLamp = 'on';
     else if (stats.avg_cop >= 3) copLamp = 'warn';
@@ -505,14 +495,12 @@ function renderConsumptionStats(stats, period, deviceInfo, customDate = null) {
                 sub: `≈ ${formatConsumptionNumber(costs)} € bei ${formatConsumptionNumber(electricityPrice)} €/kWh`
             })}
             ${uiReadout('Wärmeerzeugung', thermal, thermalUnit, { sub: 'Thermische Energie' })}
-            ${uiReadout('Ø Arbeitszahl', formatConsumptionNumber(stats.avg_cop), '', {
-                lamp: copLamp, sub: 'aus momentaner Arbeitszahl',
-                title: 'Ab 4 gut, ab 3 mittel, darunter schwach'
+            ${uiReadout('Arbeitszahl', formatConsumptionNumber(stats.avg_cop), '', {
+                lamp: copLamp,
+                sub: `${formatConsumptionNumber(stats.thermal_kwh, 1)} kWh aus ${formatConsumptionNumber(stats.electricity_kwh, 1)} kWh`,
+                title: 'Erzeugte Wärme geteilt durch Strom im Zeitraum. Ab 4 gut, ab 3 mittel, darunter schwach'
             })}
             ${uiReadout('Betriebsstunden', runtimeHtml, '', { sub: 'Kompressor aktiv' })}
-            ${uiReadout('Effizienz', formatConsumptionNumber(efficiency), '×', {
-                sub: `${formatConsumptionNumber(stats.thermal_kwh, 1)} kWh aus ${formatConsumptionNumber(stats.electricity_kwh, 1)} kWh`
-            })}
             ${uiReadout('Datenpunkte', Number(stats.samples || 0).toLocaleString('de-DE'), '', { sub: 'Snapshots aufgezeichnet' })}
         </div>
     `;
