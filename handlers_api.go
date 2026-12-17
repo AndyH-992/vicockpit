@@ -101,26 +101,29 @@ func mergeAndDeduplicateEvents(apiEvents, dbEvents []Event) []Event {
 	return merged
 }
 
-// sortEventsByTimestamp sorts events by EventTimestamp descending
+// sortEventsByTimestamp sorts events by EventTimestamp descending (newest first). Each timestamp is read
+// once: a year of an archive holds tens of thousands of events, the bubble sort before took minutes for it.
+// Events without a readable timestamp go last, in the order they came.
 func sortEventsByTimestamp(events []Event) {
-	// Simple bubble sort (good enough for event lists)
-	n := len(events)
-	for i := 0; i < n-1; i++ {
-		for j := 0; j < n-i-1; j++ {
-			// Parse timestamps for comparison
-			t1, err1 := time.Parse(time.RFC3339, events[j].EventTimestamp)
-			t2, err2 := time.Parse(time.RFC3339, events[j+1].EventTimestamp)
-
-			// If parsing fails, skip
-			if err1 != nil || err2 != nil {
-				continue
-			}
-
-			// Sort descending (newer first)
-			if t1.Before(t2) {
-				events[j], events[j+1] = events[j+1], events[j]
-			}
+	type entry struct {
+		at    time.Time
+		valid bool
+		event Event
+	}
+	entries := make([]entry, len(events))
+	for i := range events {
+		at, err := time.Parse(time.RFC3339, events[i].EventTimestamp)
+		entries[i] = entry{at: at, valid: err == nil, event: events[i]}
+	}
+	sort.SliceStable(entries, func(i, j int) bool {
+		a, b := entries[i], entries[j]
+		if a.valid != b.valid {
+			return a.valid
 		}
+		return a.valid && a.at.After(b.at)
+	})
+	for i := range entries {
+		events[i] = entries[i].event
 	}
 }
 
