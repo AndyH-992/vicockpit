@@ -316,8 +316,8 @@ func main() {
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
 
-	// Wrap with Basic Auth middleware if configured
-	handler := BasicAuthMiddleware(http.DefaultServeMux)
+	// Wrap with Basic Auth middleware if configured; responses compressed for browsers that accept gzip
+	handler := gzipMiddleware(BasicAuthMiddleware(http.DefaultServeMux))
 
 	// Create HTTP server with explicit configuration
 	server := &http.Server{
