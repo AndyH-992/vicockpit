@@ -440,13 +440,30 @@ func externalValuesDataHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"success": true, "series": []ExternalSeries{}})
 		return
 	}
-	series, err := getExternalSeries(eventDB, houseID, start, end)
+	// Long periods for the chart (points=N): means per bucket once a series has more values than points
+	bucket := time.Duration(0)
+	if points := historyPoints(r); points > 0 {
+		var most int
+		eventDB.QueryRow(`SELECT COALESCE(MAX(n), 0) FROM (SELECT COUNT(*) AS n FROM external_values
+			WHERE house_id = ? AND timestamp >= ? AND timestamp <= ? GROUP BY name)`,
+			houseID, start.UTC().Format(time.RFC3339), end.UTC().Format(time.RFC3339)).Scan(&most)
+		if most > points {
+			bucket = historyBucket(start, end, points)
+		}
+	}
+	var series []ExternalSeries
+	var err error
+	if bucket > 0 {
+		series, err = getExternalSeriesBuckets(houseID, start, end, bucket)
+	} else {
+		series, err = getExternalSeries(eventDB, houseID, start, end)
+	}
 	if err != nil {
 		log.Printf("external values: %v", err)
 		writeJSON(w, map[string]any{"success": false, "error": err.Error()})
 		return
 	}
-	writeJSON(w, map[string]any{"success": true, "series": series})
+	writeJSON(w, map[string]any{"success": true, "series": series, "bucket": int(bucket / time.Second)})
 }
 
 func scriptRecordFunctions() []scriptFunc {

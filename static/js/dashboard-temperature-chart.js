@@ -11,6 +11,19 @@ let availableDataFields = new Set();
 let selectedFields = new Set();
 let cachedTemperatureData = null;  // Store current data for re-rendering
 let externalSeries = [];           // Values scripts recorded with record() for this house (category "Extern")
+
+// Long periods come as means per time bucket (points=…, "bucket" in the answer): about two points per pixel
+// of the visible half. Zoomed in so far that a mean is wider than two pixels, the chart loads the visible
+// part again in finer steps. Rows and points carry their bucket (_res, third element) for the gaps.
+const HISTORY_POINTS = 4000;
+const HISTORY_HINT = 'Geladen ist der doppelte Zeitraum: mit den Pfeilen zurückblättern.';
+let loadedBucketMs = 0;            // Bucket of the loaded period, 0: every recorded value
+let loadedExtent = null;           // [first, last] time of the loaded period in ms
+let coarseRows = [];               // Rows and series as loaded for the whole period
+let coarseExternal = [];
+let refinedPart = null;            // { start, end, bucketMs } loaded finer
+let refineRun = 0;
+let refineTimer = null;
 // The history page of a house (/verlauf) has no device: only the values scripts record (record, setExternalRoom)
 const historyExternalOnly = document.body.dataset.vcPage === 'history';
 // The selection saved in the browser, one for the heating page and one for the history page
@@ -411,7 +424,7 @@ function buildTemperatureChartSection() {
                 ${navButton('panright', 'chevron-right', 'Vor')}
                 ${navButton('jumpright', 'chevrons-right', 'Großer Sprung vor')}
                 ${navButton('full', 'expand', 'Alles anzeigen')}
-                <span class="hz-history__hint">Geladen ist der doppelte Zeitraum: mit den Pfeilen zurückblättern.</span>
+                <span class="hz-history__hint">${HISTORY_HINT}</span>
             </div>
             <div class="hz-history__options">
                 ${option('symbolToggle', symbolshow, 'Punkte anzeigen')}
@@ -538,7 +551,109 @@ function chart_datazoom_event(){
             //force button useable and step to 1/3
             if (windowSize > 95 ) {x1 = 50; step_w = 33.34; step_n = 16.67;}
         }
+        scheduleRefine();
     })
+}
+
+// Width of a bucket in words, for the hint under the chart
+function bucketText(ms) {
+    const minutes = Math.round(ms / 60000);
+    if (minutes < 60) return minutes + ' Minuten';
+    if (minutes < 1440) return (minutes / 60) + (minutes === 60 ? ' Stunde' : ' Stunden');
+    return (minutes / 1440) + (minutes === 1440 ? ' Tag' : ' Tage');
+}
+
+function showHistoryHint() {
+    const hint = document.querySelector('#temperature-chart-section .hz-history__hint');
+    if (!hint) return;
+    hint.textContent = (customTemperatureDate ? '' : HISTORY_HINT + ' ') +
+        (loadedBucketMs ? 'Gezeigt sind Mittelwerte je ' + bucketText(loadedBucketMs) + ', hineinzoomen zeigt mehr Einzelheiten.' : '');
+}
+
+function rowTime(row) {
+    return new Date(row.timestamp).getTime();
+}
+
+// First and last time of the loaded rows and series
+function dataExtent(rows, series) {
+    let first = Infinity, last = -Infinity;
+    if (rows.length) {
+        first = rowTime(rows[0]);
+        last = rowTime(rows[rows.length - 1]);
+    }
+    series.forEach(s => {
+        if (!s.points.length) return;
+        first = Math.min(first, s.points[0][0]);
+        last = Math.max(last, s.points[s.points.length - 1][0]);
+    });
+    return isFinite(first) && last > first ? [first, last] : null;
+}
+
+function scheduleRefine() {
+    clearTimeout(refineTimer);
+    refineTimer = setTimeout(refineVisible, 400);
+}
+
+// Zoomed into a period of means: the visible part (and half of it on either side) again, finer
+async function refineVisible() {
+    if (!temperatureChart || !loadedBucketMs || !loadedExtent) return;
+    const pixels = Math.max(200, temperatureChart.getWidth());
+    const span = loadedExtent[1] - loadedExtent[0];
+    const from = loadedExtent[0] + span * x1 / 100;
+    const to = loadedExtent[0] + span * x2 / 100;
+    const visible = to - from;
+    const fineEnough = bucketMs => !bucketMs || visible / bucketMs >= pixels / 2;
+    if (fineEnough(loadedBucketMs)) return;
+    if (refinedPart && from >= refinedPart.start && to <= refinedPart.end && fineEnough(refinedPart.bucketMs)) return;
+
+    const start = Math.max(loadedExtent[0], from - visible / 2);
+    const end = Math.min(loadedExtent[1], to + visible / 2);
+    const run = temperatureLoadRun;
+    const mine = ++refineRun;
+    const range = `&startTime=${new Date(start).toISOString()}&endTime=${new Date(end).toISOString()}&points=${HISTORY_POINTS}`;
+    try {
+        const externalRequest = fetch('/api/external-values/data?installationId=' + encodeURIComponent(currentInstallationId) + range)
+            .then(r => r.ok ? r.json() : null).catch(() => null);
+        let fineRows = null;
+        let rowsBucket = 0;
+        if (!historyExternalOnly) {
+            const response = await fetch(`/api/temperature-log/data?installationId=${currentInstallationId}&gatewayId=${currentGatewaySerial}&deviceId=${currentDeviceId}` + range);
+            if (!response.ok) return;
+            const result = await response.json();
+            fineRows = result.data || [];
+            rowsBucket = (result.bucket || 0) * 1000;
+        }
+        const external = await externalRequest;
+        if (run !== temperatureLoadRun || mine !== refineRun) return;
+
+        const inside = t => t >= start && t <= end;
+        let rows = coarseRows;
+        if (fineRows) {
+            fineRows.forEach(row => { row._res = rowsBucket; });
+            rows = coarseRows.filter(row => !inside(rowTime(row))).concat(fineRows);
+            rows = rows.map(row => [rowTime(row), row]).sort((a, b) => a[0] - b[0]).map(pair => pair[1]);
+        }
+        let series = coarseExternal;
+        let externalBucket = 0;
+        if (external && external.success) {
+            externalBucket = (external.bucket || 0) * 1000;
+            const fine = new Map(external.series.map(s => [s.name, s]));
+            series = coarseExternal.map(s => {
+                const finer = fine.get(s.name);
+                const points = s.points.filter(p => !inside(p[0]))
+                    .concat(finer ? finer.points.map(p => [p[0], p[1], externalBucket]) : [])
+                    .sort((a, b) => a[0] - b[0]);
+                return { ...s, points };
+            });
+        }
+        refinedPart = { start, end, bucketMs: Math.max(rowsBucket, externalBucket) };
+        cachedTemperatureData = rows;
+        registerExternalFields(series);
+        renderTemperatureChart(rows);
+    } catch (error) {
+        // The means stay in place
+        console.warn('Finer history not loaded:', error);
+    }
 }
 
 // Load temperature data from API. A silent load (auto-refresh, new values of the same device)
@@ -549,7 +664,7 @@ async function loadTemperatureData(silent = false) {
 
     try {
         // Build API URL
-        let apiUrl = `/api/temperature-log/data?installationId=${currentInstallationId}&gatewayId=${currentGatewaySerial}&deviceId=${currentDeviceId}&limit=50000`;
+        let apiUrl = `/api/temperature-log/data?installationId=${currentInstallationId}&gatewayId=${currentGatewaySerial}&deviceId=${currentDeviceId}&limit=50000&points=${HISTORY_POINTS}`;
 
         if (customTemperatureDate) {
             // Use specific date range (from midnight to midnight next day)
@@ -586,6 +701,7 @@ async function loadTemperatureData(silent = false) {
 
         // Fetch data from API with gateway and device filter; the history page of a house has no device
         let rows = [];
+        let rowsBucket = 0;
         if (!historyExternalOnly) {
             const response = await fetch(apiUrl);
             if (run !== temperatureLoadRun) return;
@@ -595,10 +711,23 @@ async function loadTemperatureData(silent = false) {
             const result = await response.json();
             if (run !== temperatureLoadRun) return;
             rows = result.data || [];
+            rowsBucket = (result.bucket || 0) * 1000;
         }
         const external = await externalRequest;
         if (run !== temperatureLoadRun) return;
         const recorded = external && external.success ? external.series : [];
+        const externalBucket = external && external.success ? (external.bucket || 0) * 1000 : 0;
+
+        // Means of long periods: each row and point knows its bucket; a finer part loaded before is void
+        rows.forEach(row => { row._res = rowsBucket; });
+        recorded.forEach(s => { s.points = s.points.map(p => [p[0], p[1], externalBucket]); });
+        coarseRows = rows;
+        coarseExternal = recorded;
+        loadedBucketMs = Math.max(rowsBucket, externalBucket);
+        loadedExtent = dataExtent(rows, recorded);
+        refinedPart = null;
+        refineRun++;
+        showHistoryHint();
 
         if (!rows.length && !recorded.some(s => s.points.length)) {
             if (!silent) {
@@ -624,6 +753,8 @@ async function loadTemperatureData(silent = false) {
 
         // Render chart
         renderTemperatureChart(rows);
+        // Still zoomed in after a reload: the visible part finer again
+        scheduleRefine();
 
     } catch (error) {
         console.error('Error loading temperature data:', error);
@@ -702,8 +833,9 @@ function updateAvailableFields(data) {
     // Check which fields have non-null values
     data.forEach(snapshot => {
         Object.keys(snapshot).forEach(key => {
+            // "_res": bucket of the row, no value
             if (key !== 'timestamp' && key !== 'installation_id' && key !== 'gateway_id' &&
-                key !== 'device_id' && key !== 'account_id' && key !== 'account_name') {
+                key !== 'device_id' && key !== 'account_id' && key !== 'account_name' && key[0] !== '_') {
                 if (snapshot[key] !== null && snapshot[key] !== undefined) {
                     availableDataFields.add(key);
                 }
@@ -901,16 +1033,27 @@ function formatChartValue(value) {
 // Rows that follow a gap in the recording (#311): two rows much further apart than usual
 // (three times the median step, at least 10 minutes). "Lücken verbinden" only acts on missing
 // values, and a time axis always joins two existing points, so the chart puts a point without
-// value into each such gap.
-function recordingGaps(timestamps) {
+// value into each such gap. Means of long periods are as far apart as their bucket (resolutions, ms per
+// row): a gap there is three buckets without values, also next to a finer part loaded on zooming.
+function recordingGaps(timestamps, resolutions) {
     const steps = [];
     for (let i = 1; i < timestamps.length; i++) steps.push(Math.abs(timestamps[i] - timestamps[i - 1]));
     const gaps = new Set();
     if (steps.length < 3) return gaps;
     const usual = steps.slice().sort((a, b) => a - b)[Math.floor(steps.length / 2)];
     const limit = Math.max(3 * usual, 10 * 60 * 1000);
-    steps.forEach((step, i) => { if (step > limit) gaps.add(i + 1); });
+    steps.forEach((step, i) => {
+        const bucket = resolutions ? Math.max(resolutions[i] || 0, resolutions[i + 1] || 0) : 0;
+        if (step > Math.max(limit, 3 * bucket)) gaps.add(i + 1);
+    });
     return gaps;
+}
+
+// On/off in the tooltip; means of long periods are the share of the time it was on
+function onOffText(value) {
+    if (value >= 1) return 'An';
+    if (value <= 0) return 'Aus';
+    return Math.round(value * 100) + ' % an';
 }
 
 // Render ECharts temperature chart
@@ -931,7 +1074,7 @@ function renderTemperatureChart(data) {
 
         return date.getTime(); // Convert to milliseconds for ECharts
     });
-    const gapBefore = recordingGaps(timestamps);
+    const gapBefore = recordingGaps(timestamps, data.map(d => d._res || 0));
     const series = [];
     const legend = [];
 
@@ -967,7 +1110,7 @@ function renderTemperatureChart(data) {
         if (def.external) {
             // Own points, at the times the script recorded them
             const points = (externalSeries.find(s => externalField(s.name) === field) || { points: [] }).points;
-            const gaps = recordingGaps(points.map(p => p[0]));
+            const gaps = recordingGaps(points.map(p => p[0]), points.map(p => p[2] || 0));
             points.forEach((p, index) => {
                 if (gaps.has(index)) seriesData.push([(points[index - 1][0] + p[0]) / 2, null]);
                 seriesData.push([p[0], p[1]]);
@@ -985,6 +1128,10 @@ function renderTemperatureChart(data) {
                 // standby/off = off, heating/on = on (see #291)
                 booleanSeries.add(name);
                 numValue = (value.toLowerCase() === 'heating' || value.toLowerCase() === 'on') ? 1 : 0;
+            } else if (def.axis === 1 && typeof value === 'number') {
+                // On/off as a mean of a long period: the share of the time it was on
+                booleanSeries.add(name);
+                numValue = value;
             } else {
                 if (typeof value === 'number') numericSeries.add(name);
                 numValue = value;
@@ -1072,7 +1219,7 @@ function renderTemperatureChart(data) {
                             (!numericSeries.has(param.seriesName) && (param.seriesName.includes('aktiv') || param.seriesName.includes('Pumpe')));
                         const unit = unitOf[param.seriesName] ? ' ' + unitOf[param.seriesName] : '';
                         const displayValue = isOnOff
-                            ? (value === 1 ? 'An' : 'Aus')
+                            ? onOffText(value)
                             : formatChartValue(value) + unit;
                         result += `${param.marker} ${escapeHtml(param.seriesName)}: <strong>${escapeHtml(displayValue)}</strong><br/>`;
                     }

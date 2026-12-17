@@ -1287,6 +1287,30 @@ func SaveTemperatureSnapshot(snapshot *TemperatureSnapshot) error {
 	return nil
 }
 
+// snapshotHistoryColumns are the columns of temperature_snapshots the history chart reads, in the order
+// GetTemperatureSnapshots scans them; their names are the JSON names of TemperatureSnapshot.
+const snapshotHistoryColumns = `
+	timestamp, installation_id, gateway_id, device_id, account_id, account_name,
+	outside_temp, return_temp, supply_temp, primary_supply_temp, secondary_supply_temp,
+	primary_return_temp, secondary_return_temp, dhw_temp, dhw_cylinder_middle_temp, boiler_temp, buffer_temp,
+	buffer_temp_top, calculated_outside_temp,
+	hp_primary_circuit_supply_temp, hp_secondary_circuit_supply_temp,
+	heating_circuit_0_supply_temp, heating_circuit_1_supply_temp, heating_circuit_2_supply_temp, heating_circuit_3_supply_temp,
+	compressor_active, compressor_speed, compressor_current, compressor_pressure,
+	compressor_oil_temp, compressor_motor_temp, compressor_inlet_temp, compressor_outlet_temp,
+	compressor_hours, compressor_starts, compressor_power,
+	circulation_pump_active, dhw_pump_active, internal_pump_active,
+	volumetric_flow, thermal_power, cop,
+	heating_circuit_0_delta_t, heating_circuit_1_delta_t, heating_circuit_2_delta_t, heating_circuit_3_delta_t,
+	four_way_valve, burner_modulation, secondary_heat_generator_status,four_way_valve_current,four_way_valve_target,pressure_supply,
+	heating_circuit_1_pump_active, heating_circuit_2_pump_active, heating_circuit_3_pump_active,
+	internal_pump_target, internal_pump_current, compressor_speed_setpoint,
+	heating_circuit_0_supply_temp_target, heating_circuit_1_supply_temp_target, heating_circuit_2_supply_temp_target, heating_circuit_3_supply_temp_target,
+	secondary_heat_generator_temperature_current, fan_0_speed, fan_1_speed,
+	grid_limited, grid_power_limit, external_lock, malfunction_lock, heating_rod_active, heating_rod_starts, heating_rod_hours, burner_fault_stops, pressure_peaks,
+	secondary_heat_generator_mixer, burner_starts, burner_hours,
+	hot_gas_pressure, suction_gas_pressure, compressor_load, primary_circuit_rotation`
+
 // GetTemperatureSnapshots retrieves temperature snapshots from the database with optional filters
 func GetTemperatureSnapshots(installationID, gatewayID, deviceID string, startTime, endTime time.Time, limit int) ([]TemperatureSnapshot, error) {
 	if !dbInitialized || eventDB == nil {
@@ -1298,27 +1322,7 @@ func GetTemperatureSnapshots(installationID, gatewayID, deviceID string, startTi
 
 	// Build query with optional filters
 	query := `
-		SELECT
-			timestamp, installation_id, gateway_id, device_id, account_id, account_name,
-			outside_temp, return_temp, supply_temp, primary_supply_temp, secondary_supply_temp,
-			primary_return_temp, secondary_return_temp, dhw_temp, dhw_cylinder_middle_temp, boiler_temp, buffer_temp,
-			buffer_temp_top, calculated_outside_temp,
-			hp_primary_circuit_supply_temp, hp_secondary_circuit_supply_temp,
-			heating_circuit_0_supply_temp, heating_circuit_1_supply_temp, heating_circuit_2_supply_temp, heating_circuit_3_supply_temp,
-			compressor_active, compressor_speed, compressor_current, compressor_pressure,
-			compressor_oil_temp, compressor_motor_temp, compressor_inlet_temp, compressor_outlet_temp,
-			compressor_hours, compressor_starts, compressor_power,
-			circulation_pump_active, dhw_pump_active, internal_pump_active,
-			volumetric_flow, thermal_power, cop,
-			heating_circuit_0_delta_t, heating_circuit_1_delta_t, heating_circuit_2_delta_t, heating_circuit_3_delta_t,
-			four_way_valve, burner_modulation, secondary_heat_generator_status,four_way_valve_current,four_way_valve_target,pressure_supply,
-			heating_circuit_1_pump_active, heating_circuit_2_pump_active, heating_circuit_3_pump_active,
-			internal_pump_target, internal_pump_current, compressor_speed_setpoint,
-			heating_circuit_0_supply_temp_target, heating_circuit_1_supply_temp_target, heating_circuit_2_supply_temp_target, heating_circuit_3_supply_temp_target,
-			secondary_heat_generator_temperature_current, fan_0_speed, fan_1_speed,
-			grid_limited, grid_power_limit, external_lock, malfunction_lock, heating_rod_active, heating_rod_starts, heating_rod_hours, burner_fault_stops, pressure_peaks,
-			secondary_heat_generator_mixer, burner_starts, burner_hours,
-			hot_gas_pressure, suction_gas_pressure, compressor_load, primary_circuit_rotation
+		SELECT ` + snapshotHistoryColumns + `
 		FROM temperature_snapshots
 		WHERE installation_id = ? AND timestamp >= ? AND timestamp <= ?
 	`

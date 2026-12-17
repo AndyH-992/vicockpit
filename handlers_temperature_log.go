@@ -203,6 +203,35 @@ func handleTemperatureLogData(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Long periods for the chart (points=N): means per bucket once there are more snapshots than points
+	if points := historyPoints(r); points > 0 {
+		count, err := snapshotCount(installationID, gatewayID, deviceID, startTime, endTime)
+		if err != nil {
+			log.Printf("Error counting temperature snapshots: %v", err)
+			http.Error(w, fmt.Sprintf("Failed to fetch data: %v", err), http.StatusInternalServerError)
+			return
+		}
+		if count > points {
+			bucket := historyBucket(startTime, endTime, points)
+			buckets, err := GetTemperatureSnapshotBuckets(installationID, gatewayID, deviceID, startTime, endTime, bucket)
+			if err != nil {
+				log.Printf("Error fetching temperature buckets: %v", err)
+				http.Error(w, fmt.Sprintf("Failed to fetch data: %v", err), http.StatusInternalServerError)
+				return
+			}
+			writeJSON(w, map[string]interface{}{
+				"installationId": installationID,
+				"startTime":      startTime.Format(time.RFC3339),
+				"endTime":        endTime.Format(time.RFC3339),
+				"count":          len(buckets),
+				"recorded":       count,
+				"bucket":         int(bucket / time.Second),
+				"data":           buckets,
+			})
+			return
+		}
+	}
+
 	// Fetch data from database
 	snapshots, err := GetTemperatureSnapshots(installationID, gatewayID, deviceID, startTime, endTime, limit)
 	if err != nil {
@@ -219,6 +248,7 @@ func handleTemperatureLogData(w http.ResponseWriter, r *http.Request) {
 		"endTime":        endTime.Format(time.RFC3339),
 		"count":          len(snapshots),
 		"limit":          limit,
+		"bucket":         0,
 		"data":           snapshots,
 	}
 	json.NewEncoder(w).Encode(response)
