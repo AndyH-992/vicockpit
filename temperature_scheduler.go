@@ -953,6 +953,46 @@ func secondaryHeatGeneratorHeats(status *string) bool {
 	return status != nil && *status != "" && *status != "off" && *status != "standby"
 }
 
+// spreadSupply picks the supply temperature of the spread by plant type and state, never by which sensor
+// is warmer (#329). spread() in static/js/vc-power.js has the same order and the same names:
+//
+//	circuitSupply    heating.circuits.0.sensors.temperature.supply        HeatingCircuit0SupplyTemp     page: Gemeinsamer Vorlauf
+//	secondarySupply  heating.secondaryCircuit.sensors.temperature.supply  HPSecondaryCircuitSupplyTemp  page: Vorlauf Sekundärkreis
+//	commonSupply     heating.boiler.sensors.temperature.commonSupply      BoilerTemp                    page: Vorlauf Wärmeerzeuger
+//
+// Without a buffer the return belongs to the heating circuit, so its supply counts.
+// With a buffer the common supply carries the water in every mode, heating and hot water; the secondary
+// circuit's sensor does not follow hot water in every plant (250-A). While a second heat generator (heating
+// rod, gas boiler of a hybrid) heats, its heat is in the common supply too: then the secondary circuit,
+// which holds only the heat pump's heat. If a sensor is missing, the next one in the list counts.
+func spreadSupply(s *TemperatureSnapshot, hasHotWaterBuffer bool, f *powerFallbacks) *float64 {
+	circuitSupply := s.HeatingCircuit0SupplyTemp
+	secondarySupply := s.HPSecondaryCircuitSupplyTemp
+	var commonSupply *float64 // BoilerTemp can also hold a boiler temperature that is no supply
+	if f.commonSupply {
+		commonSupply = s.BoilerTemp
+	}
+
+	switch {
+	case !hasHotWaterBuffer:
+		return firstSet(circuitSupply, commonSupply, secondarySupply)
+	case secondarySupply != nil && secondaryHeatGeneratorHeats(s.SecondaryHeatGeneratorStatus):
+		return secondarySupply
+	default:
+		return firstSet(commonSupply, secondarySupply, circuitSupply)
+	}
+}
+
+// firstSet returns the first value that is set
+func firstSet(values ...*float64) *float64 {
+	for _, v := range values {
+		if v != nil {
+			return v
+		}
+	}
+	return nil
+}
+
 // calculateDerivedValues computes thermal power from flow and temperature
 // Uses the same logic as the dashboard for consistency
 func calculateDerivedValues(snapshot *TemperatureSnapshot, fallbacks *powerFallbacks) {
@@ -964,89 +1004,34 @@ func calculateDerivedValues(snapshot *TemperatureSnapshot, fallbacks *powerFallb
 		hasHotWaterBuffer = *settings.HasHotWaterBuffer
 	}
 
-	var supplyTemp, returnTemp *float64
 	deltaT := 0.0
 
-//  snapshot values extractet from JSON
-// 	case "heating.circuits.0.sensors.temperature.supply":		snapshot.HeatingCircuit0SupplyTemp = getFloatValue(feature.Properties) // Preferred: Explicit heating circuit 0
-// 	case "heating.secondaryCircuit.sensors.temperature.supply":	snapshot.HPSecondaryCircuitSupplyTemp = getFloatValue(feature.Properties) // HP secondary circuit supply
-//
-//	case "heating.sensors.temperature.return":					snapshot.ReturnTemp = getFloatValue(feature.Properties)
-// Dashboard uses: heating.sensors.temperature.return 
+	// Spread only while water flows: flow measured, or the compressor runs
+	flowing := (snapshot.VolumetricFlow != nil && *snapshot.VolumetricFlow > 0) ||
+		(snapshot.CompressorActive != nil && *snapshot.CompressorActive)
+	if snapshot.ReturnTemp != nil && flowing {
+		returnTemp := *snapshot.ReturnTemp
 
-	// any deltaT calculation is based on returnTemp
-	returnTemp = snapshot.ReturnTemp
-	if returnTemp != nil {
-
-		// default supplyTemp to secondarySupplyTemp (ODU)
-		// Dashboard uses: heating.secondaryCircuit.sensors.temperature.supply
-		// which maps to our HPSecondaryCircuitSupplyTemp
-		if snapshot.HPSecondaryCircuitSupplyTemp != nil {
-			supplyTemp = snapshot.HPSecondaryCircuitSupplyTemp
-		}
-		// 'secondarySupplyTemp' not set: use alternative circuit0-supplyTemp
-		// systems w/o buffer always use circuit0-supplyTemp
-		// Dashboard uses: heating.circuits.0.sensors.temperature.supply
-		// which maps to our HeatingCircuit0SupplyTemp
-		if supplyTemp == nil || hasHotWaterBuffer == false {
-			if snapshot.HeatingCircuit0SupplyTemp != nil {
-				supplyTemp = snapshot.HeatingCircuit0SupplyTemp
-			}
+		// The spread the heat is computed from, stored in the column of heating circuit 0 for every plant
+		if supply := spreadSupply(snapshot, hasHotWaterBuffer, fallbacks); supply != nil {
+			deltaT = *supply - returnTemp
+			snapshot.HeatingCircuit0DeltaT = &deltaT
 		}
 
-		// Calculate deltaT if volumetricFlow or compressor is active
-		if (snapshot.VolumetricFlow != nil && *snapshot.VolumetricFlow > 0) || (snapshot.CompressorActive != nil && *snapshot.CompressorActive) {
-
-			if supplyTemp != nil {
-
-				deltaT = *supplyTemp - *returnTemp
-
-				// 250-A and similar (#108, #329): with a buffer the common supply of the heat generators
-				// follows the water in every mode, heating and hot water, the secondary circuit's sensor
-				// not in every system. So it comes first, except while a second heat generator (heating
-				// rod, gas boiler of a hybrid) heats: its heat is in the common supply, the secondary
-				// circuit holds only the heat pump's. The boiler temperatures standing in for the common
-				// supply on other devices count only if warmer, as before.
-				if snapshot.BoilerTemp != nil {
-					commonSupplyFirst := hasHotWaterBuffer && fallbacks.commonSupply
-					secondaryOnly := commonSupplyFirst && snapshot.HPSecondaryCircuitSupplyTemp != nil &&
-						secondaryHeatGeneratorHeats(snapshot.SecondaryHeatGeneratorStatus)
-					if !secondaryOnly && (commonSupplyFirst || *snapshot.BoilerTemp > *supplyTemp) {
-						supplyTemp = snapshot.BoilerTemp
-						deltaT = *supplyTemp - *returnTemp
-					}
-				}
-				// default deltaT calculated from secondary circuit (HPSecondaryCircuitSupplyTemp - ReturnTemp)
-				// For systems with hot water buffer,
-				if hasHotWaterBuffer {
-					snapshot.HeatingCircuit0DeltaT = &deltaT
-				}
+		// Without a buffer the return belongs to the heating circuits: a spread for each further circuit.
+		// All circuits share the one return sensor.
+		if !hasHotWaterBuffer {
+			if snapshot.HeatingCircuit1SupplyTemp != nil {
+				deltaT1 := *snapshot.HeatingCircuit1SupplyTemp - returnTemp
+				snapshot.HeatingCircuit1DeltaT = &deltaT1
 			}
-
-			// For systems without buffer only, calculate deltaT for the circuits
-			// Calculate deltaT for each heating circuit individually,
-			// NOTE: All circuits share the same return sensor, so these represent
-			// the temperature spread from each circuit's supply to the shared return
-			// in system w/o buffer the return sensor does not relate to water return to the buffer
-
-			if !hasHotWaterBuffer {
-				if snapshot.HeatingCircuit0SupplyTemp != nil {
-					// deltaT is used for calculation of thermalPower/cop
-					deltaT = *snapshot.HeatingCircuit0SupplyTemp - *returnTemp
-					snapshot.HeatingCircuit0DeltaT = &deltaT
-				}
-				if snapshot.HeatingCircuit1SupplyTemp != nil {
-					deltaT1 := *snapshot.HeatingCircuit1SupplyTemp - *returnTemp
-					snapshot.HeatingCircuit1DeltaT = &deltaT1
-				}
-				if snapshot.HeatingCircuit2SupplyTemp != nil {
-					deltaT2 := *snapshot.HeatingCircuit2SupplyTemp - *returnTemp
-					snapshot.HeatingCircuit2DeltaT = &deltaT2
-				}
-				if snapshot.HeatingCircuit3SupplyTemp != nil {
-					deltaT3 := *snapshot.HeatingCircuit3SupplyTemp - *returnTemp
-					snapshot.HeatingCircuit3DeltaT = &deltaT3
-				}
+			if snapshot.HeatingCircuit2SupplyTemp != nil {
+				deltaT2 := *snapshot.HeatingCircuit2SupplyTemp - returnTemp
+				snapshot.HeatingCircuit2DeltaT = &deltaT2
+			}
+			if snapshot.HeatingCircuit3SupplyTemp != nil {
+				deltaT3 := *snapshot.HeatingCircuit3SupplyTemp - returnTemp
+				snapshot.HeatingCircuit3DeltaT = &deltaT3
 			}
 		}
 	}

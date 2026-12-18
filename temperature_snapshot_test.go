@@ -236,7 +236,7 @@ func TestSnapshotGridRodBurnerDiagnosis(t *testing.T) {
 }
 
 // TestSnapshotSpreadCommonSupply: with a buffer the common supply comes first, the secondary circuit while a
-// second heat generator heats, stand-ins for the common supply only if warmer (#329)
+// second heat generator heats; other boiler temperatures never count for the spread (#329)
 func TestSnapshotSpreadCommonSupply(t *testing.T) {
 	str := func(v string) map[string]any {
 		return map[string]any{"value": map[string]any{"type": "string", "value": v}}
@@ -266,8 +266,43 @@ func TestSnapshotSpreadCommonSupply(t *testing.T) {
 	deltaT("common supply warmer", []Feature{commonSupply(35.0), status("standby")}, 5)
 	deltaT("common supply colder", []Feature{commonSupply(33.5)}, 3.5)
 	deltaT("heating rod or gas heats", []Feature{commonSupply(36.0), status("heating")}, 4)
-	deltaT("stand-in colder", []Feature{{Feature: "heating.boiler.temperature", Properties: value(20.0)}}, 4)
-	deltaT("stand-in warmer", []Feature{{Feature: "heating.boiler.temperature", Properties: value(35.0)}}, 5)
-	deltaT("stand-in before common supply", []Feature{
+	deltaT("boiler temperature colder", []Feature{{Feature: "heating.boiler.temperature", Properties: value(20.0)}}, 4)
+	deltaT("boiler temperature warmer", []Feature{{Feature: "heating.boiler.temperature", Properties: value(35.0)}}, 4)
+	deltaT("boiler temperature before common supply", []Feature{
 		{Feature: "heating.boiler.temperature", Properties: value(50.0)}, commonSupply(33.0)}, 3)
+}
+
+// TestSpreadSupply: the supply of the spread by plant type and state, never by which sensor is warmer (#329)
+func TestSpreadSupply(t *testing.T) {
+	f := func(v float64) *float64 { return &v }
+	heating, standby := "heating", "standby"
+	cases := []struct {
+		name                       string
+		buffer                     bool
+		circuit, secondary, common *float64
+		commonIsSupply             bool
+		status                     *string
+		want                       *float64
+	}{
+		{"buffer: common supply, even if colder", true, f(35), f(34), f(33.5), true, &standby, f(33.5)},
+		{"buffer: common supply, even if warmer", true, f(35), f(34), f(36), true, nil, f(36)},
+		{"buffer: second generator heats", true, f(35), f(34), f(36), true, &heating, f(34)},
+		{"buffer: second generator heats, no secondary", true, f(35), nil, f(36), true, &heating, f(36)},
+		{"buffer: no common supply", true, f(35), f(34), nil, false, nil, f(34)},
+		{"buffer: boiler temperature is no supply", true, f(35), f(34), f(50), false, nil, f(34)},
+		{"buffer: only the circuit", true, f(35), nil, nil, false, nil, f(35)},
+		{"no buffer: circuit, even if colder", false, f(35), f(34), f(36), true, nil, f(35)},
+		{"no buffer: circuit while second generator heats", false, f(35), f(34), f(36), true, &heating, f(35)},
+		{"no buffer, no circuit: common supply", false, nil, f(34), f(33), true, nil, f(33)},
+		{"no buffer, no circuit: secondary", false, nil, f(34), f(50), false, nil, f(34)},
+		{"nothing", true, nil, nil, nil, false, nil, nil},
+	}
+	for _, c := range cases {
+		s := &TemperatureSnapshot{HeatingCircuit0SupplyTemp: c.circuit, HPSecondaryCircuitSupplyTemp: c.secondary,
+			BoilerTemp: c.common, SecondaryHeatGeneratorStatus: c.status}
+		got := spreadSupply(s, c.buffer, &powerFallbacks{commonSupply: c.commonIsSupply})
+		if (got == nil) != (c.want == nil) || (got != nil && *got != *c.want) {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
 }

@@ -36,72 +36,47 @@
         return typeof status === 'string' && status !== '' && status !== 'off' && status !== 'standby';
     }
 
-    // Spread for all parts of the heating page and the overview: secondary circuit (ODU, with buffer)
-    // or heating circuit (IDU, without buffer); with a buffer the common supply of the heat generators
-    // instead (e.g. 250-A). Same rule as calculateDerivedValues in temperature_scheduler.go.
+    // Spread for all parts of the heating page and the overview. The supply is picked by plant type and
+    // state, never by which sensor is warmer (#329); spreadSupply in temperature_scheduler.go has the same
+    // order and the same names:
+    //   circuitSupply    heating.circuits.0.sensors.temperature.supply        kf.supplyTemp           page: Gemeinsamer Vorlauf
+    //   secondarySupply  heating.secondaryCircuit.sensors.temperature.supply  kf.secondarySupplyTemp  page: Vorlauf Sekundärkreis
+    //   commonSupply     heating.boiler.sensors.temperature.commonSupply      kf.commonSupplyTemp     page: Vorlauf Wärmeerzeuger
+    // Without a buffer the return belongs to the heating circuit, so its supply counts.
+    // With a buffer the common supply carries the water in every mode, heating and hot water; the secondary
+    // circuit's sensor does not follow hot water in every plant (250-A). While a second heat generator
+    // (heating rod, gas boiler of a hybrid) heats, its heat is in the common supply too: then the secondary
+    // circuit, which holds only the heat pump's heat. If a sensor is missing, the next one in the list counts.
     function spread(kf, hasHotWaterBuffer) {
-        let spreizung = null;
-        let supplyTemp = null;
-        let returnTemp = null;
-        let usedBoilerFallback = false;
-        let fromSecondary = false;
-        let fromCircuit = false;
-        let label = 'Spreizung';
+        const number = (f) => {
+            const v = f ? unwrap(f.value) : null;
+            return typeof v === 'number' ? v : null;
+        };
+        const returnTemp = number(kf.returnTemp);
+        const circuitSupply = { value: number(kf.supplyTemp), label: 'Spreizung Heizkreis' };
+        const secondarySupply = { value: number(kf.secondarySupplyTemp), label: 'Spreizung Sekundärkreis' };
+        const commonSupply = { value: number(kf.commonSupplyTemp), label: 'Spreizung W.-Erzeuger' };
 
-        // default to ODU secondary circuit
-        if (kf.secondarySupplyTemp && kf.returnTemp) {
-            const supplyVal = unwrap(kf.secondarySupplyTemp.value);
-            const returnVal = unwrap(kf.returnTemp.value);
-            if (typeof supplyVal === 'number' && typeof returnVal === 'number') {
-                spreizung = supplyVal - returnVal;
-                supplyTemp = supplyVal;
-                returnTemp = returnVal;
-                label = 'Spreizung Sekundärkreis';
-                fromSecondary = true;
-            }
+        let order;
+        if (hasHotWaterBuffer == false) {
+            order = [circuitSupply, commonSupply, secondarySupply];
+        } else if (secondarySupply.value !== null && secondaryHeatGeneratorHeats(kf)) {
+            order = [secondarySupply];
+        } else {
+            order = [commonSupply, secondarySupply, circuitSupply];
         }
-        // No secondary supply, or a system without buffer: the heating circuit (circuit 0)
-        if ((supplyTemp === null) || (hasHotWaterBuffer == false)) {
-            if (kf.supplyTemp && kf.returnTemp) {
-                const supplyVal = unwrap(kf.supplyTemp.value);
-                const returnVal = unwrap(kf.returnTemp.value);
-                if (typeof supplyVal === 'number' && typeof returnVal === 'number') {
-                    spreizung = supplyVal - returnVal;
-                    supplyTemp = supplyVal;
-                    returnTemp = returnVal;
-                    label = 'Spreizung Heizkreis';
-                    fromSecondary = false;
-                    fromCircuit = true;
-                }
-            }
-        }
+        const supply = returnTemp === null ? null : order.find((s) => s.value !== null);
 
-        // 250-A and similar (#108, #329): with a buffer the common supply of the heat generators follows the
-        // water in every mode, heating and hot water, the secondary circuit's sensor not in every system. So it
-        // comes first, except while a second heat generator (heating rod, gas boiler of a hybrid) heats: its heat
-        // is in the common supply, the secondary circuit holds only the heat pump's. The boiler temperatures
-        // standing in for the common supply on other devices count only if warmer, as before.
-        // Without a buffer the heating circuit's supply stays, as the recorded values always had it (#329).
-        if (kf.boilerTemp && supplyTemp !== null && returnTemp !== null && !(hasHotWaterBuffer == false && fromCircuit)) {
-            const commonSupply = kf.commonSupplyTemp ? unwrap(kf.commonSupplyTemp.value) : null;
-            const commonSupplyFirst = hasHotWaterBuffer != false && typeof commonSupply === 'number';
-            const secondaryOnly = commonSupplyFirst && fromSecondary && secondaryHeatGeneratorHeats(kf);
-            const boilerVal = commonSupplyFirst ? commonSupply : unwrap(kf.boilerTemp.value);
-            if (typeof boilerVal === 'number' && !secondaryOnly && (commonSupplyFirst || boilerVal > supplyTemp)) {
-                spreizung = boilerVal - returnTemp;
-                supplyTemp = boilerVal;
-                usedBoilerFallback = true;
-                label = 'Spreizung W.-Erzeuger';
-            }
+        if (!supply) {
+            return { spreizung: null, supplyTemp: null, returnTemp: null, label: 'Spreizung', isValid: false };
         }
-
+        const spreizung = supply.value - returnTemp;
         return {
             spreizung: spreizung,
-            supplyTemp: supplyTemp,
+            supplyTemp: supply.value,
             returnTemp: returnTemp,
-            usedBoilerFallback: usedBoilerFallback,
-            label: label,
-            isValid: spreizung !== null && spreizung > 0
+            label: supply.label,
+            isValid: spreizung > 0
         };
     }
 
