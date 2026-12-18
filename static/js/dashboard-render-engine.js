@@ -205,7 +205,9 @@
                 if (generatorCards.trim() || diagram) {
                     sections.push({
                         id: 'erzeuger', label: 'Wärmeerzeuger', title: 'Wärmeerzeuger',
-                        body: (generatorCards.trim() ? `<div class="vc-grid hz-generator">${generatorCards}</div>` : '') + diagram
+                        body: (generatorCards.trim() ? `<div class="vc-grid hz-generator">${generatorCards}</div>` : '') + diagram,
+                        // The plant diagram at the end of the section gets a jump mark of its own (#329)
+                        subAnchors: generatorCards.trim() && diagram ? [{ id: 'anlagenschema', label: 'Anlagenschema' }] : []
                     });
                 }
 
@@ -259,7 +261,8 @@
             document.getElementById('verbrauch').hidden = !(hasMeters || hadConsumption);
 
             // Jump marks for all sections, including chart and consumption that live outside of the rendered content
-            const anchors = [...sections, { id: 'verlauf', label: 'Verlauf' }, { id: 'verbrauch', label: 'Verbrauch' }, ...detailSections];
+            const anchors = [...sections.flatMap(section => [section, ...(section.subAnchors || [])]),
+                { id: 'verlauf', label: 'Verlauf' }, { id: 'verbrauch', label: 'Verbrauch' }, ...detailSections];
             const anchorNav = document.getElementById('sectionAnchors');
             // At the end: time of the values and reload, so both stay in view further down (chart)
             const busy = document.getElementById('refreshBtn').classList.contains('is-busy');

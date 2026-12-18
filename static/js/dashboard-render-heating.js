@@ -569,7 +569,7 @@
             const diagram = schema === 'gas' ? renderGasBoilerVisual(kf) : renderRefrigerantCircuitVisual(kf, schema);
             const type = `<span class="vc-hint" title="${auto ? 'Automatisch erkannt; in den Geräteeinstellungen änderbar' : 'In den Geräteeinstellungen gewählt'}">${PLANT_SCHEMAS[schema]}${auto ? '' : ' (gewählt)'}</span>`;
             return diagram && diagram.trim()
-                ? uiCard('Anlagenschema', diagram, { className: 'hz-diagramcard', actions: type })
+                ? uiCard('Anlagenschema', diagram, { className: 'hz-diagramcard', id: 'anlagenschema', actions: type })
                 : '';
         }
 

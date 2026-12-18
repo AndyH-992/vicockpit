@@ -960,11 +960,13 @@ func secondaryHeatGeneratorHeats(status *string) bool {
 //	secondarySupply  heating.secondaryCircuit.sensors.temperature.supply  HPSecondaryCircuitSupplyTemp  page: Vorlauf Sekundärkreis
 //	commonSupply     heating.boiler.sensors.temperature.commonSupply      BoilerTemp                    page: Vorlauf Wärmeerzeuger
 //
-// Without a buffer the return belongs to the heating circuit, so its supply counts.
+// While a second heat generator (heating rod, gas boiler of a hybrid) heats, its heat is in the common supply
+// and in the heating circuit's supply: then the secondary circuit, which holds only the heat pump's heat,
+// with or without a buffer.
+// Otherwise, without a buffer the return belongs to the heating circuit, so its supply counts.
 // With a buffer the common supply carries the water in every mode, heating and hot water; the secondary
-// circuit's sensor does not follow hot water in every plant (250-A). While a second heat generator (heating
-// rod, gas boiler of a hybrid) heats, its heat is in the common supply too: then the secondary circuit,
-// which holds only the heat pump's heat. If a sensor is missing, the next one in the list counts.
+// circuit's sensor does not follow hot water in every plant (250-A).
+// If a sensor is missing, the next one in the list counts.
 func spreadSupply(s *TemperatureSnapshot, hasHotWaterBuffer bool, f *powerFallbacks) *float64 {
 	circuitSupply := s.HeatingCircuit0SupplyTemp
 	secondarySupply := s.HPSecondaryCircuitSupplyTemp
@@ -974,10 +976,10 @@ func spreadSupply(s *TemperatureSnapshot, hasHotWaterBuffer bool, f *powerFallba
 	}
 
 	switch {
-	case !hasHotWaterBuffer:
-		return firstSet(circuitSupply, commonSupply, secondarySupply)
 	case secondarySupply != nil && secondaryHeatGeneratorHeats(s.SecondaryHeatGeneratorStatus):
 		return secondarySupply
+	case !hasHotWaterBuffer:
+		return firstSet(circuitSupply, commonSupply, secondarySupply)
 	default:
 		return firstSet(commonSupply, secondarySupply, circuitSupply)
 	}

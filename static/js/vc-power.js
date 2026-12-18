@@ -42,11 +42,13 @@
     //   circuitSupply    heating.circuits.0.sensors.temperature.supply        kf.supplyTemp           page: Gemeinsamer Vorlauf
     //   secondarySupply  heating.secondaryCircuit.sensors.temperature.supply  kf.secondarySupplyTemp  page: Vorlauf Sekundärkreis
     //   commonSupply     heating.boiler.sensors.temperature.commonSupply      kf.commonSupplyTemp     page: Vorlauf Wärmeerzeuger
-    // Without a buffer the return belongs to the heating circuit, so its supply counts.
+    // While a second heat generator (heating rod, gas boiler of a hybrid) heats, its heat is in the common
+    // supply and in the heating circuit's supply: then the secondary circuit, which holds only the heat pump's
+    // heat, with or without a buffer.
+    // Otherwise, without a buffer the return belongs to the heating circuit, so its supply counts.
     // With a buffer the common supply carries the water in every mode, heating and hot water; the secondary
-    // circuit's sensor does not follow hot water in every plant (250-A). While a second heat generator
-    // (heating rod, gas boiler of a hybrid) heats, its heat is in the common supply too: then the secondary
-    // circuit, which holds only the heat pump's heat. If a sensor is missing, the next one in the list counts.
+    // circuit's sensor does not follow hot water in every plant (250-A).
+    // If a sensor is missing, the next one in the list counts.
     function spread(kf, hasHotWaterBuffer) {
         const number = (f) => {
             const v = f ? unwrap(f.value) : null;
@@ -58,10 +60,10 @@
         const commonSupply = { value: number(kf.commonSupplyTemp), label: 'Spreizung W.-Erzeuger' };
 
         let order;
-        if (hasHotWaterBuffer == false) {
-            order = [circuitSupply, commonSupply, secondarySupply];
-        } else if (secondarySupply.value !== null && secondaryHeatGeneratorHeats(kf)) {
+        if (secondarySupply.value !== null && secondaryHeatGeneratorHeats(kf)) {
             order = [secondarySupply];
+        } else if (hasHotWaterBuffer == false) {
+            order = [circuitSupply, commonSupply, secondarySupply];
         } else {
             order = [commonSupply, secondarySupply, circuitSupply];
         }

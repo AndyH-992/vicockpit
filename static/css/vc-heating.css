@@ -72,7 +72,11 @@
     gap: var(--space-3);
 }
 
-.hz-diagramcard { margin-top: var(--space-4); }
+.hz-diagramcard {
+    margin-top: var(--space-4);
+    /* Jump mark of its own: room for the sticky anchors, like a section */
+    scroll-margin-top: calc(var(--vc-top-h, 0px) + 60px);
+}
 
 /* Plant diagram of a heat pump (dashboard-refrigerant-visual.js): an SVG of 1040 x 392 units.
    Pipes are neutral while nothing flows and otherwise coloured by temperature: hot gas and supply
