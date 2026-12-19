@@ -106,6 +106,8 @@ func ensureAccountAuthenticated(account *Account) (*AccountToken, error) {
 		Installations:   installations,
 	}
 	accountTokens[account.ID] = token
+	// For starts without a connection (houses_known.go); not under the account lock
+	go rememberInstallations(account.ID, installations)
 
 	log.Printf("Authenticated account %s, found %d installations\n", account.Email, len(installationIDs))
 

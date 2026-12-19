@@ -323,6 +323,10 @@
                 const historyRows = window.ViCockpit.sparkHistory(currentInstallationId, gatewaySerial, currentDeviceId);
 
                 const response = await fetch(`/api/features?installationId=${currentInstallationId}&gatewaySerial=${gatewaySerial}&deviceId=${currentDeviceId}${refreshParam}`);
+                if (!response.ok && currentInstall.offline) {
+                    renderOfflineDashboard(currentDevice);
+                    return;
+                }
                 if (!response.ok) {
                     throw new Error('API Fehler: ' + response.status);
                 }
@@ -373,6 +377,26 @@
             }
         }
 
+
+        // A house remembered from an earlier login whose account cannot reach Viessmann now: no current values,
+        // but history and calculated consumption from the database
+        function renderOfflineDashboard(device) {
+            const contentDiv = document.getElementById('dashboardContent');
+            window.currentFeaturesData = { rawFeatures: [], deviceInfo: device };
+            window.currentKeyFeatures = {};
+            window.currentDeviceInfo = device;
+            window.currentDeviceType = device.deviceType;
+            delete contentDiv.dataset.loaded;
+            contentDiv.innerHTML = `<div class="vc-alert" data-tone="warn">${uiIcon('wifi')}<span>Keine Verbindung zu Viessmann: aktuelle Werte und Einstellungen fehlen. Verlauf und Verbrauch kommen aus der Datenbank.</span></div>`;
+            document.getElementById('dashboardDetails').innerHTML = '';
+            document.getElementById('consumptionMeters').innerHTML = '';
+            document.getElementById('sectionAnchors').hidden = true;
+            if (device.deviceType === 'indoorUnit') return;
+            if (typeof initTemperatureChart === 'function') initTemperatureChart();
+            if (typeof renderConsumptionTile === 'function') {
+                renderConsumptionTile(device, window.currentFeaturesData).then(syncConsumptionSection);
+            }
+        }
 
         // The gas boiler belonging to a heat pump of the same house (hybrid), for the plant diagram.
         // Boilers themselves need none. As a rule served from the feature cache of the server.

@@ -25,7 +25,9 @@ func eventsHandler(w http.ResponseWriter, r *http.Request) {
 
 	// Fetch events from API
 	apiEvents, err := fetchEvents(days)
-	if err != nil {
+	// Without any account, a database copied from another computer still has its events (houses_known.go)
+	archiveOnly := err != nil && len(loadKnownInstallations()) > 0
+	if err != nil && !archiveOnly {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -38,7 +40,7 @@ func eventsHandler(w http.ResponseWriter, r *http.Request) {
 
 	// If archiving is enabled, save API events to DB and merge with DB events
 	var allEvents []Event
-	if archiveSettings != nil && archiveSettings.Enabled {
+	if (archiveSettings != nil && archiveSettings.Enabled) || archiveOnly {
 		// Save fresh API events to database (with deduplication)
 		if len(apiEvents) > 0 {
 			go func() {
@@ -241,7 +243,7 @@ func sortInstallations(installations []DevicesByInstallation) {
 }
 
 func devicesHandler(w http.ResponseWriter, r *http.Request) {
-	allInstallations, installationToAccount := authenticatedInstallations()
+	allInstallations, installationToAccount, offline := authenticatedInstallations()
 
 	// Group devices by installation - use gateway data (not events!)
 	devicesByInstallation := make(map[string]map[string]Device)
@@ -272,11 +274,17 @@ func devicesHandler(w http.ResponseWriter, r *http.Request) {
 				token, hasToken := accountTokens[accountID]
 				accountsMutex.RUnlock()
 
-				if hasToken && token.AccessToken != "" {
+				if names, isOffline := offline[installID]; isOffline {
+					// Remembered from an earlier login (houses_known.go)
+					if name := names[knownDeviceKey(gateway.Serial, gwDevice.DeviceID)]; name != "" {
+						displayName = name
+					}
+				} else if hasToken && token.AccessToken != "" {
 					// Try to fetch device.name feature
 					deviceName := getDeviceNameFromFeatures(installID, gateway.Serial, gwDevice.DeviceID, token.AccessToken)
 					if deviceName != "" {
 						displayName = deviceName
+						rememberDeviceName(installID, gateway.Serial, gwDevice.DeviceID, deviceName)
 					}
 				}
 
@@ -301,7 +309,11 @@ func devicesHandler(w http.ResponseWriter, r *http.Request) {
 
 	for installID, devices := range devicesByInstallation {
 		installation := allInstallations[installID]
+		_, isOffline := offline[installID]
 		location := "Unknown"
+		if isOffline {
+			location = "" // The address is not remembered
+		}
 		description := ""
 
 		if installation != nil {
@@ -326,6 +338,7 @@ func devicesHandler(w http.ResponseWriter, r *http.Request) {
 			Location:       location,
 			Description:    description,
 			Devices:        deviceList,
+			Offline:        isOffline,
 		})
 	}
 	sortInstallations(response)

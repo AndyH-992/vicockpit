@@ -76,6 +76,8 @@
         return houses.find((house) => house.installationId === houseId) || houses[0] || null;
     }
 
+    const OFFLINE_TITLE = 'Keine Verbindung zu Viessmann: Haus und Geräte vom letzten Login. Verlauf und Verbrauch kommen aus der Datenbank, aktuelle Werte fehlen.';
+
     function houseLabel(house) {
         return house.name || house.location || 'Installation ' + house.installationId;
     }
@@ -94,7 +96,10 @@
 
         const btn = $('vcHouseBtn');
         btn.disabled = houses.length < 2;
-        btn.title = house && house.name && house.location ? house.location : '';
+        btn.title = house && house.offline ? OFFLINE_TITLE : house && house.name && house.location ? house.location : '';
+        // A house remembered from an earlier login: its account cannot reach Viessmann now
+        const label = btn.querySelector('.vc-house__label');
+        if (label) label.textContent = house && house.offline ? 'Haus · ohne Verbindung' : 'Haus';
 
         const menu = $('vcHouseMenu');
         menu.textContent = '';
@@ -104,9 +109,9 @@
             option.className = 'vc-house__option';
             option.textContent = houseLabel(entry);
             option.setAttribute('aria-current', String(Boolean(house) && entry.installationId === house.installationId));
-            if (entry.name && entry.location) {
+            if (entry.offline || (entry.name && entry.location)) {
                 const location = document.createElement('small');
-                location.textContent = entry.location;
+                location.textContent = entry.offline ? 'ohne Verbindung' : entry.location;
                 option.appendChild(location);
             }
             option.addEventListener('click', () => selectHouse(entry.installationId));

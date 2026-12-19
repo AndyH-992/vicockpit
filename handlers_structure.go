@@ -40,12 +40,14 @@ type StructureGateway struct {
 type StructureHouse struct {
 	InstallationID string `json:"installationId"`
 	// AccountID is the account the house belongs to, for the device settings
-	AccountID string             `json:"accountId,omitempty"`
-	Local     bool               `json:"local,omitempty"` // House without Viessmann devices (houses_local.go)
-	Name      string             `json:"name"`
-	Location  string             `json:"location"`
-	Areas     []StructureArea    `json:"areas"`
-	Gateways  []StructureGateway `json:"gateways"`
+	AccountID string `json:"accountId,omitempty"`
+	Local     bool   `json:"local,omitempty"` // House without Viessmann devices (houses_local.go)
+	// Offline marks a house remembered from an earlier login: its account cannot log in now (houses_known.go)
+	Offline  bool               `json:"offline,omitempty"`
+	Name     string             `json:"name"`
+	Location string             `json:"location"`
+	Areas    []StructureArea    `json:"areas"`
+	Gateways []StructureGateway `json:"gateways"`
 	// Other holds devices without a page of their own (gateway, energy manager, ...)
 	Other []StructureDevice `json:"other"`
 	// Absent lists the areas this house certainly does not have. An area that is in
@@ -63,7 +65,8 @@ var structureAreaKinds = []string{"heating", "rooms", "ventilation", "energy"}
 
 // authenticatedInstallations logs in the active accounts (or the legacy credentials)
 // and returns all known installations together with the account that owns each one.
-func authenticatedInstallations() (map[string]*Installation, map[string]string) {
+// offline holds the houses remembered from an earlier login (houses_known.go) with their device names.
+func authenticatedInstallations() (installs map[string]*Installation, owners map[string]string, offline map[string]map[string]string) {
 	// Get active accounts and ensure they're authenticated
 	activeAccounts, err := GetActiveAccounts()
 	if err == nil && len(activeAccounts) > 0 {
@@ -106,7 +109,8 @@ func authenticatedInstallations() (map[string]*Installation, map[string]string) 
 		}
 	}
 
-	return allInstallations, installationToAccount
+	offline = addOfflineInstallations(allInstallations, installationToAccount)
+	return allInstallations, installationToAccount, offline
 }
 
 // structureAreaOf returns the area whose page shows a device, or "" if none does.
@@ -253,12 +257,24 @@ func buildStructureHouse(installationID string, installation *Installation, cach
 	return house
 }
 
+// forEachStructureDevice calls f for every device of a house, in the areas and among the others
+func forEachStructureDevice(house *StructureHouse, f func(device *StructureDevice)) {
+	for a := range house.Areas {
+		for d := range house.Areas[a].Devices {
+			f(&house.Areas[a].Devices[d])
+		}
+	}
+	for d := range house.Other {
+		f(&house.Other[d])
+	}
+}
+
 // structureHandler handles GET /api/structure
 // Returns all installations ("houses") with their devices grouped into areas.
 // It only uses data that is already loaded, so the navigation can call it on
 // every page without additional requests to the Viessmann API.
 func structureHandler(w http.ResponseWriter, r *http.Request) {
-	allInstallations, owners := authenticatedInstallations()
+	allInstallations, owners, offline := authenticatedInstallations()
 
 	houses := make([]StructureHouse, 0, len(allInstallations))
 	for installationID, installation := range allInstallations {
@@ -268,6 +284,17 @@ func structureHandler(w http.ResponseWriter, r *http.Request) {
 			return featuresCache[fmt.Sprintf("%s:%s:%s", installationID, gatewaySerial, deviceID)]
 		})
 		house.AccountID = owners[installationID]
+		names, isOffline := offline[installationID]
+		house.Offline = isOffline
+		forEachStructureDevice(&house, func(device *StructureDevice) {
+			switch {
+			case isOffline && names[knownDeviceKey(device.GatewaySerial, device.DeviceID)] != "":
+				device.Name = names[knownDeviceKey(device.GatewaySerial, device.DeviceID)]
+			case !isOffline && device.Name != device.ModelID:
+				// A name from the features: remembered for the next start without a connection
+				rememberDeviceName(installationID, device.GatewaySerial, device.DeviceID, device.Name)
+			}
+		})
 		houses = append(houses, house)
 	}
 	withRooms := housesWithExternalRooms()

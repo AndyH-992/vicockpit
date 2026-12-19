@@ -83,6 +83,8 @@ type DevicesByInstallation struct {
 	Location       string   `json:"location"`
 	Description    string   `json:"description"`
 	Devices        []Device `json:"devices"`
+	// Offline: remembered from an earlier login, its account cannot reach Viessmann now (houses_known.go)
+	Offline bool `json:"offline,omitempty"`
 }
 
 type StatusResponse struct {

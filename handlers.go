@@ -61,8 +61,8 @@ func indexHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// The login page is only needed while no ViCare access and no house without Viessmann is known: neither the
-	// credentials of earlier versions nor an account of the account list
-	if currentCreds == nil && !hasAccounts() && len(listLocalHouses()) == 0 {
+	// credentials of earlier versions nor an account of the account list, nor a house remembered in a copied database
+	if currentCreds == nil && !hasAccounts() && len(listLocalHouses()) == 0 && len(loadKnownInstallations()) == 0 {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
@@ -425,6 +425,7 @@ func accountDeleteHandler(w http.ResponseWriter, r *http.Request) {
 	accountsMutex.Lock()
 	delete(accountTokens, req.ID)
 	accountsMutex.Unlock()
+	forgetInstallations(req.ID)
 
 	log.Printf("Account deleted: %s\n", req.ID)
 
