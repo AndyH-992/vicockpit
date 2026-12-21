@@ -1518,7 +1518,8 @@
             // 4/3-Way Valve Position
             if (kf.fourWayValve) {
                 const valveLabels = {
-                    'climateCircuitTwoDefrostDomesticHotWater': 'Warmwasser',
+                    'climateCircuitTwoDefrostDomesticHotWater': 'Integrierter Pufferspeicher und Warmwasser',
+                    'climatCircuitOneAndTwo': 'Heiz-/Kühlkreis 1 und integrierter Pufferspeicher',
                     'domesticHotWater': 'Warmwasser',
                     'heating': 'Heizen',
                     'cooling': 'Kühlen',

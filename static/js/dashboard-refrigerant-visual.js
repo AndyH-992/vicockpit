@@ -532,8 +532,11 @@ function renderRefrigerantCircuitVisual(kf, schema) {
     const supply = gasThrough && gasActive ? 'hot' : hpOut;
     // While defrosting the outdoor unit takes heat from the water: the return is the warmer leg then
     const back = waterFlowing ? (defrost ? 'hot' : 'warm') : '';
-    // Way to the integrated buffer: external buffer and hot water are cut off; "climatCircuitOneAndTwo" feeds both buffers
-    const integratedWay = valveShown && ['climatCircuitTwoDefrost', 'defrost', 'climatCircuitOneAndTwo'].includes(valve);
+    // Way to the integrated buffer: external buffer and hot water are cut off. The two in-between positions
+    // open two ways: "climatCircuitOneAndTwo" both buffers, "climateCircuitTwoDefrostDomesticHotWater" the
+    // integrated buffer and the hot water (that one counts as charging, isDhwCharging)
+    const integratedWay = valveShown && ['climatCircuitTwoDefrost', 'defrost', 'climatCircuitOneAndTwo',
+        'climateCircuitTwoDefrostDomesticHotWater'].includes(valve);
     const toIntegrated = waterFlowing && integratedWay;
     const toBuffer = waterFlowing && !dhwCharging && (!integratedWay || valve === 'climatCircuitOneAndTwo');
     const toDhw = waterFlowing && dhwCharging;
@@ -546,8 +549,9 @@ function renderRefrigerantCircuitVisual(kf, schema) {
     const port = (open, d) => `<path class="hz-plant__part${open ? ' is-open' : ''}" d="${d}"/>`;
     const valveWays = {
         climateCircuitOne: 'Heiz-/Kühlkreis 1', heating: 'Heizen', cooling: 'Kühlen',
-        domesticHotWater: 'Warmwasser', climateCircuitTwoDefrostDomesticHotWater: 'Warmwasser',
+        domesticHotWater: 'Warmwasser', climateCircuitTwoDefrostDomesticHotWater: 'Integrierter Pufferspeicher und Warmwasser',
         climatCircuitTwoDefrost: 'Integrierter Pufferspeicher (Abtauen)', defrost: 'Abtauen',
+        climatCircuitOneAndTwo: 'Heiz-/Kühlkreis 1 und integrierter Pufferspeicher',
         standby: 'Standby', off: 'Aus',
     };
     // 4/3-way valve: inlet from the heat pump on the left, the ways to the integrated buffer (down), to the
