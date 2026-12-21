@@ -1248,6 +1248,10 @@
     .hz-history__hint { flex-basis: 100%; margin-left: 0; }
     .hz-history .vc-seg { width: 100%; }
     .hz-history .vc-seg__btn { flex: 1 1 auto; }
+    /* Periods in two rows: the six hour ranges, then the five day ranges */
+    .hz-history .vc-seg__btn[data-range] { min-width: 0; padding: 0 var(--space-1); }
+    .hz-history .vc-seg__btn[data-range$="h"] { flex-basis: calc((100% - 5 * 2px) / 6); }
+    .hz-history .vc-seg__btn[data-range$="d"] { flex-basis: calc((100% - 4 * 2px) / 5); }
     .hz-week__row { grid-template-columns: 26px minmax(0, 1fr); }
     .hz-week__row > :last-child { display: none; }
     .hz-sched__day { grid-template-columns: minmax(0, 1fr); }
