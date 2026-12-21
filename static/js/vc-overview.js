@@ -412,11 +412,13 @@
                     unit ? h('span', { class: 'vc-readout__unit', text: unit }) : null),
                 sub ? h('div', { class: 'vc-readout__sub', text: sub }) : null);
             if (recorded && recorded.length) {
-                el.append(window.ViCockpit.spark({
+                // Fewer than two recorded values give no curve (append(null) would write "null")
+                const curve = window.ViCockpit.spark({
                     points: window.ViCockpit.sparkPoints(recorded, column).map((point) => ({ t: point.t, v: point.v * scale })),
                     value, unit, label, digits,
                     href: heatingHref(house, entry.device) + '&series=' + encodeURIComponent(column) + '#verlauf',
-                }));
+                });
+                if (curve) el.append(curve);
             }
             return el;
         };
