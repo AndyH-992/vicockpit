@@ -390,12 +390,27 @@ details[open] > summary .au-run__chevron { transform: rotate(180deg); }
     color: var(--color-text-muted);
 }
 
-.au-run__text {
+.au-run__main {
     flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.au-run__text,
+.au-run__log {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+/* The script's log in a second line (#332) */
+.au-run__log {
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    color: var(--color-text-muted);
 }
 
 .au-run[data-kind="executed"] .au-run__text { color: var(--color-text-strong); font-weight: var(--weight-semibold); }
@@ -499,5 +514,7 @@ details[open] > summary .au-run__chevron { transform: rotate(180deg); }
     .au-bar .is-push { margin-left: 0; }
     .au-weather-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
     .au-run > summary { flex-wrap: wrap; }
-    .au-run__text { flex-basis: 100%; order: 5; white-space: normal; }
+    .au-run__main { flex-basis: 100%; order: 5; }
+    .au-run__text { white-space: normal; }
+    .au-run__log { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; overflow-wrap: anywhere; }
 }

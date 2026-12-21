@@ -421,12 +421,16 @@
             const kind = res.status === 'error' ? 'error' : (executed ? 'executed' : 'none');
             const summary = kind === 'error' ? (res.error || 'Fehler') :
                 (executed ? executed + ' Aktion(en) ausgeführt' : 'keine Änderung');
+            // The log in a second line, so a run needn't be opened for it (#332)
+            const log = (res.logs || []).join(' · ');
+            const main = h('span', { class: 'au-run__main' }, h('span', { class: 'au-run__text', text: summary.slice(0, 140) }));
+            if (log) main.append(h('span', { class: 'au-run__log', text: log.slice(0, 300), title: log.slice(0, 2000) }));
             const detail = h('div', { class: 'au-run__body' });
             const d = h('details', { class: 'au-run', 'data-kind': kind },
                 h('summary', null,
                     icon({ error: 'alert', executed: 'energy', none: 'check' }[kind], 'au-run__icon'),
                     h('span', { class: 'au-run__time', text: fmtTime(r.timestamp) }),
-                    h('span', { class: 'au-run__text', text: summary.slice(0, 140) }),
+                    main,
                     h('span', { class: 'vc-chip', text: r.trigger === 'manual' ? 'manuell' : 'Zeitplan' }),
                     icon('chevron', 'au-run__chevron')),
                 detail);
