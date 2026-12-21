@@ -714,6 +714,11 @@ func extractFeatureIntoSnapshot(feature Feature, snapshot *TemperatureSnapshot, 
 		snapshot.CompressorLoad = getFloatValue(feature.Properties)
 	case "heating.primaryCircuit.sensors.rotation":
 		snapshot.PrimaryCircuitRotation = getFloatValue(feature.Properties)
+	// The outdoor unit defrosts its evaporator: the refrigerant circuit runs reversed (#333)
+	case "heating.outdoor.defrosting":
+		if active := getActiveValue(feature.Properties); active != nil {
+			setFlag(&snapshot.Defrosting, *active)
+		}
 	case "heating.secondaryHeatGenerator.valves.threeWay":
 		if props, ok := feature.Properties["current"].(map[string]interface{}); ok {
 			snapshot.SecondaryHeatGeneratorMixer = getFloatValue(props)

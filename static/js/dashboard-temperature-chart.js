@@ -153,6 +153,8 @@ const CHART_FIELDS = {
 
     // Compressor
     'compressor_active': { label: 'Kompressor aktiv', name: 'Kompressor', axis: 1, color: 6, step: true },
+    // The outdoor unit defrosts: the refrigerant circuit runs reversed and cools the heating water (#333)
+    'defrosting': { label: 'Abtauen', name: 'Abtauen', axis: 1, color: 1, dash: 'dashed', step: true },
     'compressor_speed': { label: 'Kompressor Drehzahl', name: 'Drehzahl', axis: 2, color: 5, dash: 'longdash' },
     'compressor_speed_setpoint': { label: 'Kompressor Drehzahl soll', name: 'Drehzahl soll', axis: 2, color: 5, dash: 'dotted', step: true },
     'compressor_current': { label: 'Kompressor Strom', name: 'Strom', axis: 2, color: 7, dash: 'dashdotdot' },
@@ -227,7 +229,7 @@ const CHART_CATEGORIES = {
                'heating_circuit_0_delta_t', 'heating_circuit_1_delta_t',
                'heating_circuit_2_delta_t', 'heating_circuit_3_delta_t',
                'primary_supply_temp', 'secondary_supply_temp', 'primary_return_temp', 'secondary_return_temp'],
-    'Kompressor': ['compressor_active', 'compressor_speed', 'compressor_speed_setpoint', 'compressor_current', 'compressor_pressure',
+    'Kompressor': ['compressor_active', 'defrosting', 'compressor_speed', 'compressor_speed_setpoint', 'compressor_current', 'compressor_pressure',
                   'hot_gas_pressure', 'suction_gas_pressure',
                   'compressor_oil_temp', 'compressor_motor_temp', 'compressor_inlet_temp', 'compressor_outlet_temp',
                   'compressor_hours', 'compressor_starts', 'compressor_power', 'compressor_load',

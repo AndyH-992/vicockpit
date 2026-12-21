@@ -39,6 +39,8 @@ func TestSnapshotPumpPowerAndSetpoints(t *testing.T) {
 		{Feature: "heating.sensors.pressure.suctionGas", Properties: value(8.4)},
 		{Feature: "heating.compressors.0.sensors.power", Properties: value(27.0)},
 		{Feature: "heating.primaryCircuit.sensors.rotation", Properties: value(73.0)},
+		// Vitocal 250-A (#333)
+		{Feature: "heating.outdoor.defrosting", Properties: map[string]interface{}{"active": map[string]interface{}{"type": "boolean", "value": true}}},
 	}, "inst", "gw", "0")
 	snapshot := extractTemperatureSnapshot(features, "inst", "gw", "0", &Account{ID: "a", Name: "A"})
 	if snapshot == nil {
@@ -72,6 +74,7 @@ func TestSnapshotPumpPowerAndSetpoints(t *testing.T) {
 	check("suction_gas_pressure", s.SuctionGasPressure, 8.4)
 	check("compressor_load", s.CompressorLoad, 27)
 	check("primary_circuit_rotation", s.PrimaryCircuitRotation, 73)
+	check("defrosting", s.Defrosting, 1)
 	if s.HeatingCircuit1SupplyTempTarget != nil {
 		t.Errorf("circuit 1 without value must stay nil, got %v", *s.HeatingCircuit1SupplyTempTarget)
 	}

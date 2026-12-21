@@ -185,7 +185,7 @@ function plantKit() {
 
     const key = (state, text) => `<span class="hz-plant__key"><span class="hz-plant__swatch${state ? ' is-' + state : ''}"></span>${text}</span>`;
     const frame = (svgWidth, label, content, legendKeys, classes = '') => `
-        <div class="hz-plant${classes}">
+        <div class="hz-plant${classes}" style="--hz-plant-width: ${svgWidth}">
             <div class="hz-plant__scroll">
                 <svg viewBox="0 24 ${svgWidth} 392" role="img" aria-label="${label}">
                     ${content}
@@ -509,8 +509,15 @@ function renderRefrigerantCircuitVisual(kf, schema) {
     // --- Water side: supply (over the gas boiler of a hybrid or the heater) to buffer and hot water store,
     // return over the pump. A hybrid needs room for the boiler: everything right of it moves by wx.
     const wx = hybrid ? 190 : 0;
-    const bufferX = 906 + wx;
-    const dhwX = 994 + wx;
+    // 4/3-way valve (W17 in Viessmann scheme 4742690) at the branch to heating circuit and hot water. Drawn
+    // only where the device reports it: others may switch with a 3-way valve or charge with a pump of its own.
+    // Its third way leads to the buffer in the indoor unit, which also gives the heat for defrosting (#333):
+    // that buffer gets a column of its own below the valve.
+    const valveShown = dhwExists && valve !== null;
+    const ix = valveShown ? 88 : 0;
+    const valveX = 906 + wx;
+    const bufferX = 906 + wx + ix;
+    const dhwX = 994 + wx + ix;
     const pumpOn = (v.pump || 0) > 0 || (v.flow || 0) > 0;
     // Water from the condenser; with the compressor off it is only as warm as the return
     const hpOut = !waterFlowing ? '' : (running ? (defrost ? 'warm' : 'hot') : (hybrid ? 'warm' : 'hot'));
@@ -523,8 +530,12 @@ function renderRefrigerantCircuitVisual(kf, schema) {
     const gasBypass = hybrid && waterFlowing && (mixShare !== null ? mixShare < 100 : !gasActive);
     const gasOut = gasActive ? 'hot' : hpOut;
     const supply = gasThrough && gasActive ? 'hot' : hpOut;
-    const back = waterFlowing ? 'warm' : '';
-    const toBuffer = waterFlowing && !dhwCharging;
+    // While defrosting the outdoor unit takes heat from the water: the return is the warmer leg then
+    const back = waterFlowing ? (defrost ? 'hot' : 'warm') : '';
+    // Way to the integrated buffer: external buffer and hot water are cut off; "climatCircuitOneAndTwo" feeds both buffers
+    const integratedWay = valveShown && ['climatCircuitTwoDefrost', 'defrost', 'climatCircuitOneAndTwo'].includes(valve);
+    const toIntegrated = waterFlowing && integratedWay;
+    const toBuffer = waterFlowing && !dhwCharging && (!integratedWay || valve === 'climatCircuitOneAndTwo');
     const toDhw = waterFlowing && dhwCharging;
     const hasBuffer = v.buffer !== null;
     // Volume of the buffer: as configured in this device, else in the boiler of a hybrid
@@ -533,21 +544,21 @@ function renderRefrigerantCircuitVisual(kf, schema) {
     const dhwNote = dhwCharging ? 'lädt' : (dhwOff ? 'aus' : (dhwCold ? 'kalt' : ''));
     // Valves draw each way as a triangle of its own; only the open ones take the colour
     const port = (open, d) => `<path class="hz-plant__part${open ? ' is-open' : ''}" d="${d}"/>`;
-    // 4/3-way valve (W17 in Viessmann scheme 4742690) at the branch to heating circuit and hot water. Drawn
-    // only where the device reports it: others may switch with a 3-way valve or charge with a pump of its own.
     const valveWays = {
         climateCircuitOne: 'Heiz-/Kühlkreis 1', heating: 'Heizen', cooling: 'Kühlen',
         domesticHotWater: 'Warmwasser', climateCircuitTwoDefrostDomesticHotWater: 'Warmwasser',
         climatCircuitTwoDefrost: 'Integrierter Pufferspeicher (Abtauen)', defrost: 'Abtauen',
         standby: 'Standby', off: 'Aus',
     };
-    // 4/3-way valve: the inlet from the heat pump and the way to the buffer or to the hot water are open
-    const dhwValve = dhwExists && valve !== null ? `
+    // 4/3-way valve: inlet from the heat pump on the left, the ways to the integrated buffer (down), to the
+    // buffer (right) and over the top to the hot water; the open ones take the colour
+    const dhwValve = valveShown ? `
         <g class="hz-plant__switch">
             <title>4/3-Wege-Ventil: ${valveWays[valve] || valve}</title>
-            ${port(waterFlowing, `M${bufferX - 12},92 L${bufferX - 12},108 L${bufferX},100 Z`)}
-            ${port(toDhw, `M${bufferX + 12},92 L${bufferX + 12},108 L${bufferX},100 Z`)}
-            ${port(toBuffer, `M${bufferX - 8},112 L${bufferX + 8},112 L${bufferX},100 Z`)}
+            ${port(waterFlowing, `M${valveX - 12},92 L${valveX - 12},108 L${valveX},100 Z`)}
+            ${port(toBuffer, `M${valveX + 12},92 L${valveX + 12},108 L${valveX},100 Z`)}
+            ${port(toIntegrated, `M${valveX - 8},112 L${valveX + 8},112 L${valveX},100 Z`)}
+            ${port(toDhw, `M${valveX - 8},88 L${valveX + 8},88 L${valveX},100 Z`)}
         </g>` : '';
 
     const gasState = gasActive
@@ -581,7 +592,7 @@ function renderRefrigerantCircuitVisual(kf, schema) {
         ${pipe('M810,100 H888', gasBypass ? hpOut : '', gasBypass)}
         ${pipe('M810,100 V206 H850', gasThrough ? hpOut : '', gasThrough)}
         ${pipe('M900,150 V112', gasThrough ? gasOut : '', gasThrough)}
-        ${pipe(`M912,100 H${bufferX}`, supply, waterFlowing)}
+        ${pipe(`M912,100 H${valveX}`, supply, waterFlowing)}
         <circle class="hz-plant__joint" cx="810" cy="100" r="3"/>
         <g class="hz-plant__switch">
             <title>3-Wege-Mischventil: ${mixShare === null
@@ -603,41 +614,48 @@ function renderRefrigerantCircuitVisual(kf, schema) {
             </g>
             <text class="hz-plant__note is-on" x="1006" y="82" text-anchor="middle">Heizstab an</text>` : ''}
     ` : `
-        ${pipe(`M780,100 H${bufferX}`, supply, waterFlowing)}
+        ${pipe(`M780,100 H${valveX}`, supply, waterFlowing)}
         ${heaterParts}`;
 
     const water = `
         ${hybridParts}
-        ${pipe(`M${bufferX},100 V160`, toBuffer ? supply : '', toBuffer)}
-        ${dhwExists ? pipe(`M${bufferX},100 H${dhwX} V160`, toDhw ? supply : '', toDhw) : ''}
+        ${valveShown ? `
+            ${pipe(`M${valveX},100 V160`, toIntegrated ? supply : '', toIntegrated)}
+            ${pipe(`M${valveX},100 H${bufferX} V160`, toBuffer ? supply : '', toBuffer)}
+            ${pipe(`M${valveX},100 V48 H${dhwX} V160`, toDhw ? supply : '', toDhw)}
+            ${pipe(`M${valveX},290 V340`, toIntegrated ? back : '', toIntegrated)}
+            ${pipe(`M${bufferX},340 H${valveX}`, toBuffer || toDhw ? back : '', toBuffer || toDhw)}` : `
+            ${pipe(`M${bufferX},100 V160`, toBuffer ? supply : '', toBuffer)}
+            ${dhwExists ? pipe(`M${bufferX},100 H${dhwX} V160`, toDhw ? supply : '', toDhw) : ''}`}
         ${pipe(`M${bufferX},290 V340`, toBuffer ? back : '', toBuffer)}
         ${dhwExists ? pipe(`M${dhwX},290 V340 H${bufferX}`, toDhw ? back : '', toDhw) : ''}
         ${dhwValve}
-        ${pipe(`M${bufferX},340 H780`, back, waterFlowing)}
+        ${pipe(`M${valveX},340 H780`, back, waterFlowing)}
         ${pumpSymbol(850, 340, pumpOn, 'Interne Pumpe')}
+        ${valveShown ? tank(valveX, 'Puffer', null, '', toIntegrated ? 'on' : '', 'integriert') : ''}
         ${hasBuffer
             ? tank(bufferX, 'Puffer', v.buffer, 'buffer_temp', toBuffer ? 'on' : '', '', bufferSize)
             : tank(bufferX, 'Heizkreis', v.circuitSupply, 'heating_circuit_0_supply_temp', toBuffer ? 'on' : '', '')}
         ${dhwExists ? tank(dhwX, 'Warmwasser', v.dhw, 'dhw_temp', dhwCharging ? 'on' : '', dhwNote) : ''}
         ${spot(790, 66, 'Vorlauf', amount(v.secondarySupply, '°C'), { series: 'hp_secondary_circuit_supply_temp', title: 'Vorlauftemperatur Sekundärkreis' })}
-        ${hasBuffer ? spot(950 + wx, 66, 'Heizkreis', amount(v.circuitSupply, '°C'), { align: 'middle', series: 'heating_circuit_0_supply_temp', title: 'Vorlauftemperatur Heizkreis 1' }) : ''}
-        ${!hasBuffer && v.commonSupply !== null ? spot(950 + wx, 66, 'Gemeinsam', amount(v.commonSupply, '°C'), { align: 'middle', series: 'boiler_temp', title: 'Gemeinsame Vorlauftemperatur hinter ' + (hybrid ? 'dem Mischventil' : 'dem Heizstab') }) : ''}
+        ${hasBuffer ? spot(bufferX + 44, 66, 'Heizkreis', amount(v.circuitSupply, '°C'), { align: 'middle', series: 'heating_circuit_0_supply_temp', title: 'Vorlauftemperatur Heizkreis 1' }) : ''}
+        ${!hasBuffer && v.commonSupply !== null ? spot(bufferX + 44, 66, 'Gemeinsam', amount(v.commonSupply, '°C'), { align: 'middle', series: 'boiler_temp', title: 'Gemeinsame Vorlauftemperatur hinter ' + (hybrid ? 'dem Mischventil' : 'dem Heizstab') }) : ''}
         ${spot(800, 296, 'Rücklauf', amount(v.returnTemp, '°C'), { series: 'return_temp', title: 'Rücklauftemperatur' })}
         ${spot(850, 372, 'Pumpe', amount(v.pump, '%', 0), { align: 'middle', series: 'internal_pump_current', title: 'Drehzahl interne Pumpe' })}
-        ${spot(938 + wx, 372, 'Durchfluss', amount(v.flow, 'l/h', 0), { align: 'middle', series: 'volumetric_flow', title: 'Volumenstrom' })}
-        ${spot(1016 + wx, 372, 'Druck', amount(v.pressure, 'bar'), { align: 'middle', series: 'pressure_supply', title: 'Anlagendruck' })}`;
+        ${spot(bufferX + 32, 372, 'Durchfluss', amount(v.flow, 'l/h', 0), { align: 'middle', series: 'volumetric_flow', title: 'Volumenstrom' })}
+        ${spot(dhwX + 22, 372, 'Druck', amount(v.pressure, 'bar'), { align: 'middle', series: 'pressure_supply', title: 'Anlagendruck' })}`;
 
     const label = 'Anlagenschema, ' + PLANT_SCHEMAS[schema] + ': Verdichter ' + (running ? (defrost ? 'taut ab' : 'läuft') : 'steht') +
         (hybrid ? ', Gas-Brennwertgerät ' + (gasActive ? 'heizt' : 'aus') : '') +
         (dhwCharging ? ', Warmwasser wird erwärmt' : '');
 
-    return frame(1040 + wx, label, outdoorUnit + source + refrigerant + water, [
+    return frame(1040 + wx + ix, label, outdoorUnit + source + refrigerant + water, [
         key('hot', 'Heißgas, Vorlauf'),
         key('warm', 'Flüssigkeit, Rücklauf'),
         key('cold', brine ? 'Verdampfung, Sole aus' : 'Verdampfung'),
         key('cool', brine ? 'Sauggas, Sole ein' : 'Sauggas'),
         key('', 'Kein Durchfluss'),
-    ], (running ? ' is-running' : '') + (hybrid ? ' hz-plant--wide' : ''));
+    ], running ? ' is-running' : '');
 }
 
 // Gas condensing boiler: burner under the heat exchanger, boiler pump, hydraulic separator if there
@@ -747,7 +765,7 @@ function renderGasBoilerVisual(kf) {
         key('hot', 'Vorlauf, Brenner an'),
         key('warm', 'Rücklauf, Vorlauf ohne Brenner'),
         key('', 'Kein Durchfluss'),
-    ], ' hz-plant--narrow' + (burnerOn ? ' is-running' : ''));
+    ], burnerOn ? ' is-running' : '');
 }
 
 // A value in the diagram opens its series in the history chart, like the small curves do

@@ -798,6 +798,20 @@ func runSchemaMigrations() error {
 		log.Println("Migration 16 completed: Added hot_gas_pressure, suction_gas_pressure, compressor_load, primary_circuit_rotation")
 	}
 
+	// Migration 17: Defrosting of the outdoor unit (#333)
+	if !migrationApplied("add_defrosting") {
+		log.Println("Running migration 17: Adding defrosting field")
+		if !columnExists("temperature_snapshots", "defrosting") {
+			if _, err := eventDB.Exec("ALTER TABLE temperature_snapshots ADD COLUMN defrosting REAL"); err != nil {
+				return fmt.Errorf("migration 17 failed (defrosting): %v", err)
+			}
+		}
+		if err := recordMigration(17, "add_defrosting", "Add whether the outdoor unit defrosts"); err != nil {
+			return fmt.Errorf("failed to record migration 17: %v", err)
+		}
+		log.Println("Migration 17 completed: Added defrosting")
+	}
+
 	return nil
 }
 
@@ -1190,9 +1204,9 @@ func SaveTemperatureSnapshot(snapshot *TemperatureSnapshot) error {
 			secondary_heat_generator_temperature_current, fan_0_speed, fan_1_speed,
 			grid_limited, grid_power_limit, external_lock, malfunction_lock, heating_rod_active, heating_rod_starts, heating_rod_hours, burner_fault_stops, pressure_peaks,
 			secondary_heat_generator_mixer, burner_starts, burner_hours,
-			hot_gas_pressure, suction_gas_pressure, compressor_load, primary_circuit_rotation
+			hot_gas_pressure, suction_gas_pressure, compressor_load, primary_circuit_rotation, defrosting
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-			?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`
 
 	_, err := eventDB.Exec(insertSQL,
@@ -1278,6 +1292,7 @@ func SaveTemperatureSnapshot(snapshot *TemperatureSnapshot) error {
 		snapshot.SuctionGasPressure,
 		snapshot.CompressorLoad,
 		snapshot.PrimaryCircuitRotation,
+		snapshot.Defrosting,
 	)
 
 	if err != nil {
@@ -1309,7 +1324,7 @@ const snapshotHistoryColumns = `
 	secondary_heat_generator_temperature_current, fan_0_speed, fan_1_speed,
 	grid_limited, grid_power_limit, external_lock, malfunction_lock, heating_rod_active, heating_rod_starts, heating_rod_hours, burner_fault_stops, pressure_peaks,
 	secondary_heat_generator_mixer, burner_starts, burner_hours,
-	hot_gas_pressure, suction_gas_pressure, compressor_load, primary_circuit_rotation`
+	hot_gas_pressure, suction_gas_pressure, compressor_load, primary_circuit_rotation, defrosting`
 
 // GetTemperatureSnapshots retrieves temperature snapshots from the database with optional filters
 func GetTemperatureSnapshots(installationID, gatewayID, deviceID string, startTime, endTime time.Time, limit int) ([]TemperatureSnapshot, error) {
@@ -1442,6 +1457,7 @@ func GetTemperatureSnapshots(installationID, gatewayID, deviceID string, startTi
 			&snapshot.SuctionGasPressure,
 			&snapshot.CompressorLoad,
 			&snapshot.PrimaryCircuitRotation,
+			&snapshot.Defrosting,
 		)
 
 		if err != nil {

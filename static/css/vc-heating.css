@@ -87,15 +87,12 @@
 .hz-plant svg {
     display: block;
     width: 100%;
-    max-width: 1100px;
+    /* Same scale for all diagrams: 1100 px for the heat pump of 1040 units, wider or narrower with its width */
+    max-width: calc(var(--hz-plant-width, 1040) * 1100px / 1040);
     height: auto;
     margin: 0 auto;
     font-family: var(--font-sans);
 }
-
-/* Same scale for all diagrams: the hybrid is wider, the gas boiler narrower than the heat pump (1040) */
-.hz-plant--wide svg { max-width: 1300px; }
-.hz-plant--narrow svg { max-width: 930px; }
 
 .hz-plant__pipe {
     fill: none;
@@ -1258,8 +1255,7 @@
     .hz-sched__dayhead .hz-week__bar { flex: 1; }
     .hz-sched__entry .vc-select { flex: 1; width: auto; min-width: 0; }
     /* Below this width the values of the plant diagram get too small: it scrolls inside its card */
-    .hz-plant svg { min-width: 820px; }
-    .hz-plant--wide svg { min-width: 960px; }
+    .hz-plant svg { min-width: calc(var(--hz-plant-width, 1040) * 820px / 1040); }
     .hz-hybrid__tabs { align-self: stretch; }
     .hz-hybrid__tabs .vc-seg__btn { flex: 1 1 auto; }
     .hz-diag__actions .vc-btn { flex: 1 1 auto; }

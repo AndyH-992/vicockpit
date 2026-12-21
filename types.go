@@ -412,6 +412,9 @@ type TemperatureSnapshot struct {
 	CompressorLoad         *float64 `json:"compressor_load,omitempty"`
 	PrimaryCircuitRotation *float64 `json:"primary_circuit_rotation,omitempty"`
 
+	// Outdoor unit defrosting 1/0 (heating.outdoor.defrosting, #333)
+	Defrosting *float64 `json:"defrosting,omitempty"`
+
 	// Grid operator control (§14a EnWG) and locks: 1/0, power limit in W (device.power.*, *.lock)
 	GridLimited     *float64 `json:"grid_limited,omitempty"`
 	GridPowerLimit  *float64 `json:"grid_power_limit,omitempty"`

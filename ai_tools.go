@@ -359,6 +359,7 @@ const aiSchemaNotes = `Hinweise:
   primary_circuit_rotation = Primärkreis in % (Solepumpe; bei Luft-Wärmepumpen ohne fan_0_speed vermutlich der Lüfter).
   hot_gas_pressure/suction_gas_pressure = Hoch- und Saugdruck des Kältekreises in bar, compressor_load = Verdichterlast in %
   (nur Geräte, die das melden, z.B. Vitocal 200-S/222-S; compressor_pressure ist der Einlassdruck am Verdichter).
+  defrosting 1/0 = Außeneinheit taut ab (Kältekreis läuft umgekehrt, der Vorlauf ist dann kälter als der Rücklauf).
   grid_limited 1/0 = Strombezug vom Netzbetreiber begrenzt (§14a), grid_power_limit = gemeldete Leistungsgrenze in W,
   external_lock/malfunction_lock 1/0 = externe Sperre bzw. Störungssperre.
   heating_rod_active 1/0 = Heizstab läuft (nur wenn die Anlage das meldet), heating_rod_starts/heating_rod_hours = kumulative Zähler.
