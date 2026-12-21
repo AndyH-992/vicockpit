@@ -52,7 +52,7 @@ var step_n = 16.67;  // _n= narrow step _w= wide Step
 
 const TEMPERATURE_RANGES = [
     ['1h', '1 h'], ['6h', '6 h'], ['12h', '12 h'], ['24h', '24 h'], ['48h', '48 h'], ['72h', '72 h'],
-    ['7d', '7 Tage'], ['30d', '30 Tage'], ['90d', '90 Tage']
+    ['7d', '7 Tage'], ['30d', '30 Tage'], ['90d', '90 Tage'], ['180d', '180 Tage'], ['365d', '1 Jahr']
 ];
 
 // Snapshot fields of the circulation pumps, index = heating circuit number (#287)

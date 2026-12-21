@@ -159,8 +159,9 @@ func handleTemperatureLogData(w http.ResponseWriter, r *http.Request) {
 	hoursParam := r.URL.Query().Get("hours")
 	if hoursParam != "" {
 		hours, err := strconv.Atoi(hoursParam)
-		if err != nil || hours < 1 || hours > 8760 { // Max 1 year
-			http.Error(w, "Invalid hours parameter (must be 1-8760)", http.StatusBadRequest)
+		// Max 2 years: the chart loads twice the period it shows, up to one year
+		if err != nil || hours < 1 || hours > 17520 {
+			http.Error(w, "Invalid hours parameter (must be 1-17520)", http.StatusBadRequest)
 			return
 		}
 		endTime = time.Now().UTC()
