@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -302,6 +303,19 @@ func processEvent(raw map[string]interface{}) Event {
 	}
 
 	return event
+}
+
+// fullPath makes a path absolute for display. A relative database path counts from the directory the
+// program was started in, which the relative form alone does not show.
+func fullPath(path string) string {
+	if path == "" {
+		return ""
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return path
+	}
+	return abs
 }
 
 // getDefaultConfigDir returns the default configuration directory

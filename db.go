@@ -204,7 +204,7 @@ func InitEventDatabase(dbPath string) error {
 	}
 
 	dbInitialized = true
-	log.Printf("Event database initialized at: %s", dbPath)
+	log.Printf("Event database initialized at: %s", fullPath(dbPath))
 	return nil
 }
 

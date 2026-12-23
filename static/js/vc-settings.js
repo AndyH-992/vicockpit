@@ -27,6 +27,7 @@
 
     // Settings as the backend last delivered or accepted them; null while unknown
     let archiveSaved = null;
+    let archiveFullPath = null; // the saved database path in full, from the statistics
     let tempLogSaved = null;
     let accounts = null;
 
@@ -496,9 +497,12 @@
         $('estMonthlyCalls').textContent = number(callsPerMonth);
     }
 
-    // The recording writes into the database of the archive; its form shows which one
+    // The recording writes into the database of the archive; its form shows which one, in full as long as the
+    // path is the saved one
     function mirrorDatabasePath() {
-        $('stTempDatabasePath').textContent = $('databasePath').value || DEFAULT_DB_PATH;
+        const path = $('databasePath').value || DEFAULT_DB_PATH;
+        const saved = archiveSaved && path === (archiveSaved.databasePath || DEFAULT_DB_PATH);
+        $('stTempDatabasePath').textContent = (saved && archiveFullPath) || path;
     }
 
     // The full synchronisation needs the archive; the backend refuses it otherwise
@@ -552,6 +556,7 @@
         try {
             await postJSON('/api/event-archive/settings/set', settings, 'Fehler beim Speichern');
             archiveSaved = settings;
+            archiveFullPath = null;
             archiveChanges.markClean();
             toast('Die Einstellungen des Ereignisarchivs wurden gespeichert', 'ok');
 
@@ -580,6 +585,8 @@
             setReadout($('statsTotalEvents'), enabled ? number(stats.totalEvents || 0) : null);
             setReadout($('statsOldestEvent'), !enabled ? null : stats.oldestEvent ? dateTime(stats.oldestEvent) : 'Keine Ereignisse');
             $('statsDatabasePath').textContent = stats.databasePath || '–';
+            archiveFullPath = stats.databasePath || null;
+            mirrorDatabasePath();
             $('stArchiveNote').hidden = !enabled;
             setLamp('stLampArchive', state, enabled && running ? 'Läuft · ' + number(stats.totalEvents || 0) + ' Ereignisse' : word);
             stamp();

@@ -121,7 +121,7 @@ func handleTemperatureLogStats(w http.ResponseWriter, r *http.Request) {
 		TotalSnapshots:   totalSnapshots,
 		SampleInterval:   settings.SampleInterval,
 		RetentionDays:    settings.RetentionDays,
-		DatabasePath:     settings.DatabasePath,
+		DatabasePath:     fullPath(settings.DatabasePath),
 		APIUsage10Min:    usage10min,
 		APIUsage24Hr:     usage24hr,
 		APILimit10Min:    limit10min,

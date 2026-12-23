@@ -93,7 +93,7 @@ func eventArchiveStatsHandler(w http.ResponseWriter, r *http.Request) {
 		"schedulerRunning": IsSchedulerRunning(),
 		"totalEvents":      0,
 		"oldestEvent":      "",
-		"databasePath":     settings.DatabasePath,
+		"databasePath":     fullPath(settings.DatabasePath),
 	}
 
 	// Only get DB stats if archiving is enabled and DB is initialized
