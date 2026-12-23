@@ -884,6 +884,8 @@
     border-top: 1px solid var(--color-border-subtle);
 }
 
+.hz-usage__charts--single { grid-template-columns: minmax(0, 1fr); }
+
 .hz-usage__chartbox { min-width: 0; }
 
 .hz-usage__charthead {

@@ -10,6 +10,7 @@ let consumptionChartInstance = null;
 let consumptionPeriodChartInstance = null;
 let currentConsumptionView = "daily"; // "daily" | "monthly"
 let consumptionBreakdownOpen = false; // The table below the charts starts collapsed
+let consumptionRuntimeOnly = false; // The device reports no electrical power: only the run times are shown (#334)
 
 // What the user last looked at, so that a reload of the values does not jump back to "Heute"
 let consumptionSelection = { device: null, period: 'today', from: null, to: null };
@@ -92,13 +93,18 @@ async function renderConsumptionTile(deviceInfo, features) {
         return;
     }
 
-    // Without electrical power in the history no consumption can be calculated (#281)
+    // Without electrical power in the history no consumption can be calculated (#281), only the run times of the
+    // compressor are left (#334)
+    let runtimeOnly = false;
     try {
         const params = new URLSearchParams({ installationId, gatewaySerial, deviceId, period: 'today' });
         const consumption = await (await fetch(`/api/consumption/stats?${params}`)).json();
         if (consumption.success && consumption.hasPowerData === false) {
-            document.getElementById('consumption-stats-section')?.remove();
-            return;
+            if (!consumption.hasRuntimeData) {
+                document.getElementById('consumption-stats-section')?.remove();
+                return;
+            }
+            runtimeOnly = true;
         }
     } catch (err) {
         console.error('Failed to check electricity data:', err);
@@ -109,6 +115,8 @@ async function renderConsumptionTile(deviceInfo, features) {
 
     // Another device was selected while the checks above were running
     if (window.currentDeviceInfo !== deviceInfo) return;
+
+    consumptionRuntimeOnly = runtimeOnly;
 
     // The selection belongs to a device: another device starts with today
     const device = `${installationId}|${gatewaySerial}|${deviceId}`;
@@ -137,7 +145,7 @@ async function renderConsumptionTile(deviceInfo, features) {
     consumptionSection.innerHTML = `
         <div class="vc-card__head">
             ${uiIcon('chart')}
-            <h3 class="vc-card__title">Berechneter Verbrauch</h3>
+            <h3 class="vc-card__title">${runtimeOnly ? 'Laufzeit des Verdichters' : 'Berechneter Verbrauch'}</h3>
             <span class="vc-card__note">aus der Datenaufzeichnung</span>
         </div>
 
@@ -158,7 +166,7 @@ async function renderConsumptionTile(deviceInfo, features) {
         <!-- Main figures -->
         <div class="hz-usage__figures" id="consumptionStatsGrid">${consumptionLoadingHtml()}</div>
 
-        <div class="hz-usage__charts">
+        <div class="hz-usage__charts${runtimeOnly ? ' hz-usage__charts--single' : ''}">
             <!-- Course over the period -->
             <div class="hz-usage__chartbox">
                 <div class="hz-usage__charthead">
@@ -172,12 +180,13 @@ async function renderConsumptionTile(deviceInfo, features) {
             </div>
 
             <!-- Share of electricity and heat -->
+            ${runtimeOnly ? '' : `
             <div class="hz-usage__chartbox">
                 <div class="hz-usage__charthead">
                     <h4 class="hz-usage__charttitle" id="consumptionPeriodChartTitle">Energieverteilung</h4>
                 </div>
                 <div id="consumptionPeriodChart" class="hz-usage__chart"></div>
-            </div>
+            </div>`}
         </div>
 
         <!-- Table of the hours, days or months -->
@@ -486,6 +495,15 @@ function renderConsumptionStats(stats, period, deviceInfo, customDate = null) {
     const runtimeMinutes = Math.round((stats.runtime_hours - runtimeHours) * 60);
     const runtimeHtml = `${runtimeHours.toLocaleString('de-DE')}<span class="vc-readout__unit">h</span> ${runtimeMinutes}<span class="vc-readout__unit">min</span>`;
 
+    const runtimeReadouts = `
+            ${uiReadout('Betriebsstunden', runtimeHtml, '', { sub: 'Kompressor aktiv' })}
+            ${uiReadout('Datenpunkte', Number(stats.samples || 0).toLocaleString('de-DE'), '', { sub: 'Snapshots aufgezeichnet' })}`;
+
+    if (consumptionRuntimeOnly) {
+        statsGrid.innerHTML = `<div class="vc-readouts">${runtimeReadouts}</div>`;
+        return;
+    }
+
     const [electricity, electricityUnit] = energy(stats.electricity_kwh);
     const [thermal, thermalUnit] = energy(stats.thermal_kwh);
 
@@ -500,8 +518,7 @@ function renderConsumptionStats(stats, period, deviceInfo, customDate = null) {
                 sub: `${formatConsumptionNumber(stats.thermal_kwh, 1)} kWh aus ${formatConsumptionNumber(stats.electricity_kwh, 1)} kWh`,
                 title: 'Erzeugte Wärme geteilt durch Strom im Zeitraum. Ab 4 gut, ab 3 mittel, darunter schwach'
             })}
-            ${uiReadout('Betriebsstunden', runtimeHtml, '', { sub: 'Kompressor aktiv' })}
-            ${uiReadout('Datenpunkte', Number(stats.samples || 0).toLocaleString('de-DE'), '', { sub: 'Snapshots aufgezeichnet' })}
+            ${runtimeReadouts}
         </div>
     `;
 }
@@ -578,6 +595,7 @@ function consumptionInk() {
         power: uiToken('--color-energy-power'),
         heat: uiToken('--color-energy-heat'),
         cop: uiToken('--color-cop'),
+        runtime: uiToken('--color-series-3'),
         font: uiToken('--font-sans')
     };
 }
@@ -593,8 +611,12 @@ function consumptionTooltip(ink) {
 }
 
 // Bars for electricity and heat, a line for the coefficient of performance.
-// The three variants (hours, days, months) only differ in their labels.
-function renderConsumptionMainChart(labels, electricityData, thermalData, copData, opts = {}) {
+// The three variants (hours, days, months) only differ in their labels. Without electrical power: bars for the run time.
+function renderConsumptionMainChart(labels, points, opts = {}) {
+    const electricityData = points.map(d => d.electricity_kwh);
+    const thermalData = points.map(d => d.thermal_kwh);
+    const copData = points.map(d => d.avg_cop);
+
     const chartContainer = document.getElementById('consumptionChart');
     if (!chartContainer) return;
 
@@ -701,6 +723,27 @@ function renderConsumptionMainChart(labels, electricityData, thermalData, copDat
         ]
     };
 
+    if (consumptionRuntimeOnly) {
+        option.tooltip.formatter = params =>
+            `${escapeHtml(params[0].axisValue)}<br/>${params[0].marker} Laufzeit: <strong>${formatConsumptionRuntime(params[0].value)}</strong>`;
+        delete option.legend;
+        option.grid.bottom = 8;
+        option.yAxis = [{ ...option.yAxis[0], name: opts.minutes ? 'Laufzeit (min)' : 'Laufzeit (h)' }];
+        if (opts.minutes) {
+            // Hours of a day: their run time is at most 60 minutes
+            option.yAxis[0].max = 1;
+            option.yAxis[0].interval = 0.25;
+            option.yAxis[0].axisLabel = { ...axisLabel, formatter: value => Math.round(value * 60) };
+        }
+        option.series = [{
+            name: 'Laufzeit',
+            type: 'bar',
+            data: points.map(d => opts.minutes ? Math.min(d.runtime_hours || 0, 1) : d.runtime_hours || 0),
+            itemStyle: { color: ink.runtime, borderRadius: [3, 3, 0, 0] },
+            barMaxWidth: 22
+        }];
+    }
+
     consumptionChartInstance.setOption(option);
 }
 
@@ -712,9 +755,8 @@ function renderHourlyChart(stats, period, customDate = null) {
 
     renderConsumptionMainChart(
         hourlyData.map(d => `${new Date(d.timestamp).getHours()}:00`),
-        hourlyData.map(d => d.electricity_kwh),
-        hourlyData.map(d => d.thermal_kwh),
-        hourlyData.map(d => d.avg_cop)
+        hourlyData,
+        { minutes: true }
     );
 }
 
@@ -729,9 +771,7 @@ function renderDailyChart(stats, period, customDate = null, fromDate = null, toD
             const date = new Date(d.timestamp);
             return `${date.getDate()}.${date.getMonth() + 1}.`;
         }),
-        dailyData.map(d => d.electricity_kwh),
-        dailyData.map(d => d.thermal_kwh),
-        dailyData.map(d => d.avg_cop),
+        dailyData,
         { rotate: period === 'year' }
     );
 }
@@ -782,9 +822,7 @@ function renderMonthlyChart(stats, period, customDate = null, fromDate = null, t
 
     renderConsumptionMainChart(
         months.map(m => new Date(m.timestamp).toLocaleDateString('de-DE', { month: 'short', year: 'numeric' })),
-        months.map(m => m.electricity_kwh),
-        months.map(m => m.thermal_kwh),
-        months.map(m => m.avg_cop)
+        months
     );
 }
 
@@ -966,9 +1004,10 @@ function renderConsumptionBreakdown(stats, period, customDate = null, fromDate =
         return `
             <tr>
                 <td>${timeLabel}</td>
+                ${consumptionRuntimeOnly ? '' : `
                 <td class="is-num">${formatConsumptionNumber(item.electricity_kwh)}</td>
                 <td class="is-num">${formatConsumptionNumber(item.thermal_kwh)}</td>
-                <td class="is-num">${formatConsumptionNumber(item.avg_cop)}</td>
+                <td class="is-num">${formatConsumptionNumber(item.avg_cop)}</td>`}
                 <td class="is-num">${formatConsumptionRuntime(item.runtime_hours || 0)}</td>
                 <td class="is-num">${Number(item.samples || 0).toLocaleString('de-DE')}</td>
             </tr>
@@ -986,9 +1025,10 @@ function renderConsumptionBreakdown(stats, period, customDate = null, fromDate =
                     <thead>
                         <tr>
                             <th>${isHourly ? 'Uhrzeit' : (isMonthlyView ? 'Monat' : 'Datum')}</th>
+                            ${consumptionRuntimeOnly ? '' : `
                             <th class="is-num">Strom (kWh)</th>
                             <th class="is-num">Wärme (kWh)</th>
-                            <th class="is-num">Arbeitszahl</th>
+                            <th class="is-num">Arbeitszahl</th>`}
                             <th class="is-num">Laufzeit</th>
                             <th class="is-num">Datenpunkte</th>
                         </tr>

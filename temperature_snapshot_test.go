@@ -83,6 +83,22 @@ func TestSnapshotPumpPowerAndSetpoints(t *testing.T) {
 	if has, err := HasElectricityData("inst", "gw", "0"); err != nil || has {
 		t.Fatalf("HasElectricityData without power = %v, %v", has, err)
 	}
+	// #334: the run times are shown instead, but only of a compressor that has run
+	if has, err := HasRuntimeData("inst", "gw", "0"); err != nil || has {
+		t.Fatalf("HasRuntimeData without a running compressor = %v, %v", has, err)
+	}
+	running := true
+	snapshot.Timestamp = snapshot.Timestamp.Add(-15 * time.Minute)
+	snapshot.CompressorActive = &running
+	if err := SaveTemperatureSnapshot(snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if has, err := HasRuntimeData("inst", "gw", "0"); err != nil || !has {
+		t.Fatalf("HasRuntimeData with a running compressor = %v, %v", has, err)
+	}
+	if has, _ := HasRuntimeData("inst", "other-gw", "0"); has {
+		t.Error("run time of another gateway must not count")
+	}
 	power := 1636.0
 	snapshot.Timestamp = snapshot.Timestamp.Add(-15 * time.Minute)
 	snapshot.CompressorPower = &power

@@ -1597,7 +1597,6 @@ func SetTemperatureLogSettings(settings *TemperatureLogSettings) error {
 	return nil
 }
 
-// GetConsumptionStats calculates aggregated consumption statistics for a given time period
 // HasElectricityData reports whether the history of a device contains electrical power at all.
 // Some devices (e.g. Vitocal 222-S) don't report it, then no consumption can be calculated (#281).
 func HasElectricityData(installationID, gatewayID, deviceID string) (bool, error) {
@@ -1615,6 +1614,24 @@ func HasElectricityData(installationID, gatewayID, deviceID string) (bool, error
 	return exists == 1, err
 }
 
+// HasRuntimeData reports whether the history of a device contains a running compressor. Without electrical power
+// the run times are what is left to show (#334).
+func HasRuntimeData(installationID, gatewayID, deviceID string) (bool, error) {
+	if !dbInitialized || eventDB == nil {
+		return false, fmt.Errorf("database not initialized")
+	}
+
+	dbMutex.RLock()
+	defer dbMutex.RUnlock()
+
+	var exists int
+	err := eventDB.QueryRow(`SELECT EXISTS(SELECT 1 FROM temperature_snapshots
+		WHERE installation_id = ? AND gateway_id = ? AND device_id = ? AND compressor_active = 1)`,
+		installationID, gatewayID, deviceID).Scan(&exists)
+	return exists == 1, err
+}
+
+// GetConsumptionStats calculates aggregated consumption statistics for a given time period
 func GetConsumptionStats(installationID, gatewayID, deviceID string, startTime, endTime time.Time) (*ConsumptionStats, error) {
 	if !dbInitialized || eventDB == nil {
 		return nil, fmt.Errorf("database not initialized")

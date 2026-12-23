@@ -11,10 +11,11 @@
             return kf.compressorSpeed && kf.compressorSpeed.value > 0;
         }
 
-        // Hot water is being heated when the 4/3-way valve points to the cylinder
+        // Hot water is being heated when the 4/3-way valve points to the cylinder. Devices without that valve in
+        // their data (older Vitocal such as the 200-S with CU401B) report the charging itself (#334).
         function isDhwCharging(kf) {
-            return Boolean(kf.fourWayValve) &&
-                (kf.fourWayValve.value === 'domesticHotWater' || kf.fourWayValve.value === 'climateCircuitTwoDefrostDomesticHotWater');
+            if (!kf.fourWayValve) return rawFeatureProperty('heating.dhw.charging', 'active') === true;
+            return kf.fourWayValve.value === 'domesticHotWater' || kf.fourWayValve.value === 'climateCircuitTwoDefrostDomesticHotWater';
         }
 
         // Property of a feature that extractKeyFeatures does not cover, read from the raw API data
