@@ -264,12 +264,13 @@ function renderRefrigerantCircuitVisual(kf, schema) {
         : kf.compressorActive?.value === true || (num(kf.compressorSpeed) || 0) > 0;
     const valve = kf.fourWayValve ? kf.fourWayValve.value : null;
     const defrostFeature = raw('heating.outdoor.defrosting', 'active');
-    // The valve turns to the integrated buffer minutes before the defrosting itself: until then the heat pump
-    // heats that water as usual. The circuit is reversed only once the supply is colder than the return (#333).
+    // heating.outdoor.defrosting turns together with the 4-way valve of the refrigerant circuit, not yet while the
+    // defrosting is prepared (#333). Without it there is only the 4/3-way valve, which turns to the integrated
+    // buffer minutes earlier: until the supply is colder than the return, the heat pump still heats that water.
     const waterCooled = v.secondarySupply === null || v.returnTemp === null || v.secondarySupply < v.returnTemp;
-    const defrost = running && waterCooled && (defrostFeature !== null
+    const defrost = running && (defrostFeature !== null
         ? defrostFeature === true
-        : valve === 'climatCircuitTwoDefrost' || valve === 'defrost');
+        : waterCooled && (valve === 'climatCircuitTwoDefrost' || valve === 'defrost'));
     const dhwCharging = typeof isDhwCharging === 'function' && isDhwCharging(kf);
     const brineFlowing = (v.primaryPump || 0) > 0 || running;
 
