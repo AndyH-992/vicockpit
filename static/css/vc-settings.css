@@ -155,6 +155,8 @@
     overflow-wrap: anywhere;
 }
 
+.vc-field__hint .st-path { overflow-wrap: anywhere; }
+
 .st-alert { font-size: var(--text-sm); }
 .st-alert > .vc-icon { width: 18px; height: 18px; }
 

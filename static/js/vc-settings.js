@@ -497,12 +497,17 @@
         $('estMonthlyCalls').textContent = number(callsPerMonth);
     }
 
-    // The recording writes into the database of the archive; its form shows which one, in full as long as the
-    // path is the saved one
+    // The recording writes into the database of the archive; its form shows which one. The full path is known
+    // only for the saved one.
     function mirrorDatabasePath() {
         const path = $('databasePath').value || DEFAULT_DB_PATH;
         const saved = archiveSaved && path === (archiveSaved.databasePath || DEFAULT_DB_PATH);
         $('stTempDatabasePath').textContent = (saved && archiveFullPath) || path;
+
+        // The field keeps what was entered; a relative path is spelled out below it
+        const full = $('databasePathFull');
+        full.hidden = !saved || !archiveFullPath || archiveFullPath === path;
+        full.querySelector('.st-path').textContent = full.hidden ? '' : archiveFullPath;
     }
 
     // The full synchronisation needs the archive; the backend refuses it otherwise
