@@ -168,6 +168,18 @@ function plantKit() {
                 : size ? `<text class="hz-plant__note" x="${x}" y="266" text-anchor="middle">${fmt(size, 0)} l</text>` : ''}
         </g>`;
 
+
+    // small tank for IDU, size: volume in litres, shown small at the bottom when there is no note
+    const tankIdu = (x, label, temp, series, state, extraTitle, size = null) => `
+        <g class="hz-plant__tank${state === 'on' ? ' is-on' : ''}">
+            <rect class="hz-plant__tankbody" x="${x - 32}" y="190" width="64" height="65" rx="14"/>
+            <text class="hz-plant__label" x="${x}" y="215" text-anchor="middle">${label}</text>
+            ${temp !== null && temp !== undefined ? spotTankTemp(x, temp, series, label) : ''}
+            ${extraTitle ? `<text class="hz-plant__note${state === 'on' ? ' is-on' : ''}" x="${x}" y="235" text-anchor="middle">${extraTitle}</text>`
+                : size ? `<text class="hz-plant__note" x="${x}" y="266" text-anchor="middle">${fmt(size, 0)} l</text>` : ''}
+        </g>`;
+        
+
     // A field of its own for the heat source, headed by its name
     const zone = (name, x = 8, w = 178) => `
         <rect class="hz-plant__zone" x="${x}" y="32" width="${w}" height="366" rx="12"/>
@@ -194,7 +206,7 @@ function plantKit() {
             <div class="hz-plant__legend">${legendKeys.join('')}</div>
         </div>`;
 
-    return { fmt, unit, amount, join, chartField, num, spot, pipe, caption, plates, valveSymbol, pumpSymbol, flame, tank, zone, headline, key, frame };
+    return { fmt, unit, amount, join, chartField, num, spot, pipe, caption, plates, valveSymbol, pumpSymbol, flame, tank, tankIdu, zone, headline, key, frame };
 }
 
 // Device settings of the device on the page
@@ -209,7 +221,7 @@ function renderRefrigerantCircuitVisual(kf, schema) {
     // A heat pump only
     if (kf.compressorActive == null && kf.compressorSpeed == null && kf.compressorInletTemp == null) return '';
 
-    const { fmt, unit, amount, join, num, spot, pipe, caption, plates, valveSymbol, pumpSymbol, flame, tank, zone, headline, key, frame } = plantKit();
+    const { fmt, unit, amount, join, num, spot, pipe, caption, plates, valveSymbol, pumpSymbol, flame, tank, tankIdu, zone, headline, key, frame } = plantKit();
     const raw = (feature, property) => typeof rawFeatureProperty === 'function' ? rawFeatureProperty(feature, property) : null;
 
     // Device settings: buffer present, speed range, power correction
@@ -461,7 +473,7 @@ function renderRefrigerantCircuitVisual(kf, schema) {
             : spot(254, 140, 'Verdampfung', amount(v.evaporation, '°C'), { title: 'Verdampfungstemperatur (Flüssigkeit im Verdampfer)' })}
         ${spot(254, 232, 'Überhitzung', amount(v.overheat, 'K'), { title: 'Überhitzung am Verdampferaustritt' })}
         ${spot(726, 226, 'Thermische Leistung', amount(thermalKW, 'kW', 2), { align: 'end', series: 'thermal_power', title: 'Thermische Leistung, berechnet' })}
-        ${spot(726, thermalKW === null ? 226 : 264, 'Elektrische Leistung', electricW === null ? null : (electricW < 1000 ? amount(electricW, 'W', 0) : amount(electricW / 1000, 'kW', 2)), {
+        ${spot(726, thermalKW === null ? 236 : 264, 'Elektrische Leistung', electricW === null ? null : (electricW < 1000 ? amount(electricW, 'W', 0) : amount(electricW / 1000, 'kW', 2)), {
             align: 'end', series: 'compressor_power', title: 'Elektrische Leistung Verdichter' + (correctionFactor !== 1 ? `, korrigiert mit Faktor ${factorText}` : '') })}
         ${spot(726, 302, 'Arbeitszahl momentan', cop === null ? null : amount(cop, '', 2), {
             align: 'end', series: 'cop', title: 'Momentane Arbeitszahl: thermische geteilt durch elektrische Leistung' + (correctionFactor !== 1 ? `, elektrische Leistung korrigiert mit Faktor ${factorText}` : '') })}`;
@@ -628,10 +640,10 @@ function renderRefrigerantCircuitVisual(kf, schema) {
     const water = `
         ${hybridParts}
         ${valveShown ? `
-            ${pipe(`M${valveX},100 V160`, toIntegrated ? supply : '', toIntegrated)}
+            ${pipe(`M${valveX},100 V190`, toIntegrated ? supply : '', toIntegrated)}
             ${pipe(`M${valveX},100 H${bufferX} V160`, toBuffer ? supply : '', toBuffer)}
             ${pipe(`M${valveX},100 V48 H${dhwX} V160`, toDhw ? supply : '', toDhw)}
-            ${pipe(`M${valveX},290 V340`, toIntegrated ? back : '', toIntegrated)}
+            ${pipe(`M${valveX},255 V340`, toIntegrated ? back : '', toIntegrated)}
             ${pipe(`M${bufferX},340 H${valveX}`, toBuffer || toDhw ? back : '', toBuffer || toDhw)}` : `
             ${pipe(`M${bufferX},100 V160`, toBuffer ? supply : '', toBuffer)}
             ${dhwExists ? pipe(`M${bufferX},100 H${dhwX} V160`, toDhw ? supply : '', toDhw) : ''}`}
@@ -640,7 +652,7 @@ function renderRefrigerantCircuitVisual(kf, schema) {
         ${dhwValve}
         ${pipe(`M${valveX},340 H780`, back, waterFlowing)}
         ${pumpSymbol(850, 340, pumpOn, 'Interne Pumpe')}
-        ${valveShown ? tank(valveX, 'Puffer', null, '', toIntegrated ? 'on' : '', 'integriert') : ''}
+        ${valveShown ? tankIdu(valveX, 'Puffer', null, '', toIntegrated ? 'on' : '', 'integriert') : ''}
         ${hasBuffer
             ? tank(bufferX, 'Puffer', v.buffer, 'buffer_temp', toBuffer ? 'on' : '', '', bufferSize)
             : tank(bufferX, 'Heizkreis', v.circuitSupply, 'heating_circuit_0_supply_temp', toBuffer ? 'on' : '', '')}
