@@ -54,6 +54,8 @@ type DeviceSettings struct {
 	ShowApiConsumption              *bool                     `json:"showApiConsumption,omitempty"`           // Show/hide the consumption statistics of the Viessmann API (default: true, #305)
 }
 
+// HybridProControlSettings holds values entered up to v0.3.51. They never reached the plant and are no longer
+// shown or changed; kept so that saving the accounts does not drop them.
 type HybridProControlSettings struct {
 	// Electricity prices in EUR/kWh
 	ElectricityPriceLow    float64 `json:"electricityPriceLow"`

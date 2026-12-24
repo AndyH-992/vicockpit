@@ -366,15 +366,6 @@
                 </button>
             ` : '';
 
-            // Check if this is a hybrid system and show Hybrid Pro Control button
-            // Only consider it a hybrid if the status feature has an actual value (not null/undefined)
-            const isHybrid = kf.secondaryHeatGeneratorStatus != null && typeof kf.secondaryHeatGeneratorStatus?.value === 'string';
-            const hybridProControlButton = isHybrid && !window.currentDeviceReadOnly ? `
-                <button type="button" class="vc-btn vc-btn--sm" onclick="openHybridProControlModal('${deviceInfo.installationId}', '${deviceInfo.deviceId}', '${deviceInfo.gatewaySerial}')">
-                    ${uiIcon('edit')}<span>Hybrid Pro Control</span>
-                </button>
-            ` : '';
-
             // Readouts are collected per instrument. Each entry renders itself in the size it is given:
             // the first one of an instrument becomes its leading value, the others follow smaller.
             const outside = [];
@@ -547,7 +538,6 @@
                     </div>
                     <div class="hz-devicebar__actions">
                         ${settingsButton}
-                        ${hybridProControlButton}
                     </div>
                 </div>
                 ${renderStatusLamps(kf)}
@@ -1674,93 +1664,22 @@
             return rows ? uiCard('Brenner-Diagnose', uiKvList(rows), { icon: 'pulse', className: 'hz-burnerdiag' }) : '';
         }
 
+        // Prices and factors by which the heat pump of a hybrid decides when the gas boiler takes over. The API
+        // reports them without a command, so they can only be changed in ViCare or at the device.
         function renderHybridProControlInfo(kf) {
-            // Get saved settings if available
-            const saved = window.savedHybridProControlSettings || {};
+            const row = (label, feature, unit = '') => typeof feature?.value === 'number'
+                ? uiKv(label, `${feature.value.toLocaleString('de-DE', { maximumFractionDigits: 4 })}${unit ? ` <small>${unit}</small>` : ''}`)
+                : '';
+            const rows = row('Stromtarif niedrig', kf.hybridElectricityPriceLow, 'EUR/kWh') +
+                row('Stromtarif normal', kf.hybridElectricityPriceNormal, 'EUR/kWh') +
+                row('Primärenergiefaktor Wärmepumpe', kf.hybridHeatPumpEnergyFactor) +
+                row('Primärenergiefaktor fossil', kf.hybridFossilEnergyFactor) +
+                row('Fossiler Tarif niedrig', kf.hybridFossilPriceLow, 'EUR/kWh') +
+                row('Fossiler Tarif normal', kf.hybridFossilPriceNormal, 'EUR/kWh');
+            if (!rows) return '';
 
-            // Simple number formatter for hybrid values (not feature objects)
-            const formatNumber = (num) => {
-                if (num === null || num === undefined || num === '' || isNaN(num)) {
-                    return null;
-                }
-                const n = parseFloat(num);
-                // For prices and energy factors, show up to 4 decimal places but remove trailing zeros
-                return n.toFixed(4).replace(/\.?0+$/, '').replace('.', ',');
-            };
-
-            // Prefer saved settings, fallback to API values
-            const getDisplayValue = (savedVal, apiVal) => {
-                // If saved value exists and is not 0, use it
-                if (savedVal !== undefined && savedVal !== null && savedVal !== 0) {
-                    return formatNumber(savedVal);
-                }
-                // Otherwise use API value
-                else if (apiVal) {
-                    // apiVal can be an object with a 'value' property or just a number
-                    const numVal = (typeof apiVal === 'object' && apiVal.value !== undefined) ? apiVal.value : apiVal;
-                    return formatNumber(numVal);
-                }
-                return null;
-            };
-
-            // Helper to check if a value is valid
-            const hasValidValue = (val) => {
-                if (val === null || val === undefined || val === '') return false;
-                if (typeof val === 'object' && val.value !== undefined) {
-                    return val.value !== null && val.value !== undefined && val.value !== '' && !isNaN(val.value);
-                }
-                return !isNaN(val);
-            };
-
-            // Only show if hybrid system with at least one hybrid value (saved or API)
-            const hasAnyValue = (saved.electricityPriceLow !== undefined && saved.electricityPriceLow !== 0) ||
-                               (saved.electricityPriceNormal !== undefined && saved.electricityPriceNormal !== 0) ||
-                               (saved.heatPumpEnergyFactor !== undefined && saved.heatPumpEnergyFactor !== 0) ||
-                               (saved.fossilEnergyFactor !== undefined && saved.fossilEnergyFactor !== 0) ||
-                               (saved.fossilPriceLow !== undefined && saved.fossilPriceLow !== 0) ||
-                               (saved.fossilPriceNormal !== undefined && saved.fossilPriceNormal !== 0) ||
-                               hasValidValue(kf.hybridElectricityPriceLow) ||
-                               hasValidValue(kf.hybridElectricityPriceNormal) ||
-                               hasValidValue(kf.hybridHeatPumpEnergyFactor) ||
-                               hasValidValue(kf.hybridFossilEnergyFactor) ||
-                               hasValidValue(kf.hybridFossilPriceLow) ||
-                               hasValidValue(kf.hybridFossilPriceNormal);
-
-            if (!hasAnyValue) {
-                return '';
-            }
-
-            const row = (label, value, unit = '') => value ? uiKv(label, `${value}${unit ? ` <small>${unit}</small>` : ''}`) : '';
-
-            let hybrid = '';
-            hybrid += row('Stromtarif niedrig', getDisplayValue(saved.electricityPriceLow, kf.hybridElectricityPriceLow), 'EUR/kWh');
-            hybrid += row('Stromtarif normal', getDisplayValue(saved.electricityPriceNormal, kf.hybridElectricityPriceNormal), 'EUR/kWh');
-            hybrid += row('Primärenergiefaktor Wärmepumpe', getDisplayValue(saved.heatPumpEnergyFactor, kf.hybridHeatPumpEnergyFactor));
-            hybrid += row('Primärenergiefaktor fossil', getDisplayValue(saved.fossilEnergyFactor, kf.hybridFossilEnergyFactor));
-            hybrid += row('Fossiler Tarif niedrig', getDisplayValue(saved.fossilPriceLow, kf.hybridFossilPriceLow), 'EUR/kWh');
-            hybrid += row('Fossiler Tarif normal', getDisplayValue(saved.fossilPriceNormal, kf.hybridFossilPriceNormal), 'EUR/kWh');
-
-            // Regelstrategie (nur aus gespeicherten Einstellungen, nicht aus API)
-            const strategyMap = {
-                'constant': 'Konstanttemperatur',
-                'ecological': 'Ökologisch',
-                'economic': 'Ökonomisch'
-            };
-
-            if (saved.controlStrategy) {
-                hybrid += uiKv('Regelstrategie', escapeHtml(strategyMap[saved.controlStrategy] || saved.controlStrategy));
-            }
-
-            if (!hybrid) return '';
-
-            const device = window.currentDeviceInfo;
-            const editButton = device && !window.currentDeviceReadOnly ? `
-                <button type="button" class="vc-btn vc-btn--sm" onclick="openHybridProControlModal('${device.installationId}', '${device.deviceId}', '${device.gatewaySerial}')">
-                    ${uiIcon('edit')}<span>Bearbeiten</span>
-                </button>
-            ` : '';
-
-            return uiCard('Hybrid Pro Control', uiKvList(hybrid), { actions: editButton });
+            return uiCard('Hybrid Pro Control', uiKvList(rows) +
+                '<p class="vc-card__note">Werte der Anlage. Ändern lassen sie sich nur in ViCare oder am Gerät, die Viessmann-API bietet dafür keinen Befehl an.</p>');
         }
 
         function renderRefrigerantCircuit(kf) {

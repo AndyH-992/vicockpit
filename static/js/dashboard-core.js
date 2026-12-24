@@ -342,7 +342,6 @@
 
                 if (currentDevice.deviceType === 'heating') {
                     await loadDeviceSettings(currentDevice.installationId, currentDevice.deviceId);
-                    await loadSavedHybridProControlSettings(currentDevice.accountId, currentDevice.installationId, currentDevice.deviceId);
                 }
 
                 // Another device was selected while this one was loading

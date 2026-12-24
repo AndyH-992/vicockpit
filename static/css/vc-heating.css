@@ -1100,33 +1100,6 @@
 
 .hz-form__inline .vc-input { width: auto; }
 
-/* Input with its unit behind it */
-.hz-unitfield {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-}
-
-.hz-unitfield .vc-input { flex: 1; min-width: 0; }
-
-.hz-unitfield__unit {
-    flex: none;
-    font-size: var(--text-sm);
-    color: var(--color-text-muted);
-    white-space: nowrap;
-}
-
-/* --- Dialog: Hybrid Pro Control ----------------------------------------------------------------- */
-
-.hz-hybrid__tabs { align-self: flex-start; }
-
-#hybridProControlForm .vc-fields { --vc-field-min: 260px; }
-#hybridProControlForm .hz-form__group { padding-top: 0; border-top: 0; }
-
-.hz-hybrid__status {
-    flex: 1 1 160px;
-}
-
 /* --- Dialog: diagnosis -------------------------------------------------------------------------- */
 
 .hz-diag__bar {
@@ -1262,8 +1235,6 @@
     .hz-sched__entry .vc-select { flex: 1; width: auto; min-width: 0; }
     /* Below this width the values of the plant diagram get too small: it scrolls inside its card */
     .hz-plant svg { min-width: calc(var(--hz-plant-width, 1040) * 820px / 1040); }
-    .hz-hybrid__tabs { align-self: stretch; }
-    .hz-hybrid__tabs .vc-seg__btn { flex: 1 1 auto; }
     .hz-diag__actions .vc-btn { flex: 1 1 auto; }
 }
 

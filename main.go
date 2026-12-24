@@ -162,10 +162,6 @@ func main() {
 	http.HandleFunc("/api/device-settings/set", deviceSettingsSetHandler)
 	http.HandleFunc("/api/device-settings/delete", deviceSettingsDeleteHandler)
 
-	// Hybrid Pro Control endpoints
-	http.HandleFunc("/api/hybrid-pro-control/get", hybridProControlGetHandler)
-	http.HandleFunc("/api/hybrid-pro-control/set", requireHeatingCommandTarget(hybridProControlSetHandler))
-
 	// DHW operating mode control
 	http.HandleFunc("/api/dhw/mode/set", requireHeatingCommandTarget(dhwModeSetHandler))
 	http.HandleFunc("/api/dhw/temperature/set", requireHeatingCommandTarget(dhwTemperatureSetHandler))

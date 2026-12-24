@@ -304,19 +304,6 @@ type TestAPIResponse struct {
 	Response   interface{} `json:"response,omitempty"`
 }
 
-type HybridProControlRequest struct {
-	AccountID      string                   `json:"accountId"`
-	InstallationID string                   `json:"installationId"`
-	DeviceID       string                   `json:"deviceId"`
-	Settings       HybridProControlSettings `json:"settings"`
-}
-
-type HybridProControlResponse struct {
-	Success  bool                      `json:"success"`
-	Error    string                    `json:"error,omitempty"`
-	Settings *HybridProControlSettings `json:"settings,omitempty"`
-}
-
 // TemperatureSnapshot represents a single snapshot of all temperature and sensor data
 type TemperatureSnapshot struct {
 	Timestamp      time.Time `json:"timestamp"`
