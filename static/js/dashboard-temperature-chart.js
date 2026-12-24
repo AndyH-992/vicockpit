@@ -186,8 +186,8 @@ const CHART_FIELDS = {
     'fan_1_speed': { label: 'Lüfter 2 (%)', name: 'Lüfter 2 %', axis: 0, color: 2, dash: 'dashdot', unit: '%' },
     // Brine pump, on air units without single fans likely the fan
     'primary_circuit_rotation': { label: 'Primärkreis (%)', name: 'Primärkreis %', axis: 0, color: 4, dash: 'dashed', unit: '%' },
-    'four_way_valve_target': { label: '4-Wege-Ventil soll', name: 'V soll', axis: 0, color: 6, dash: 'longdash' },
-    'four_way_valve_current': { label: '4-Wege-Ventil ist', name: 'V ist', axis: 0, color: 6, dash: 'dashdot' },
+    'four_way_valve_target': { label: '4/3-Wege-Ventil soll', name: 'V soll', axis: 0, color: 6, dash: 'longdash' },
+    'four_way_valve_current': { label: '4/3-Wege-Ventil ist', name: 'V ist', axis: 0, color: 6, dash: 'dashdot' },
 
     // Flow/Energy
     'volumetric_flow': { label: 'Volumenstrom', name: 'Volumenstrom', axis: 2, color: 3, dash: 'dashdot' },
