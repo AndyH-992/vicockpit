@@ -204,6 +204,12 @@ func handleTemperatureLogData(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Stages of the heating rod to the second, from the event archive (#335); without them the chart works as before
+	rodStages, err := GetHeatingRodStages(installationID, gatewayID, deviceID, startTime, endTime)
+	if err != nil {
+		log.Printf("Warning: failed to read the heating rod stages: %v", err)
+	}
+
 	// Long periods for the chart (points=N): means per bucket once there are more snapshots than points
 	if points := historyPoints(r); points > 0 {
 		count, err := snapshotCount(installationID, gatewayID, deviceID, startTime, endTime)
@@ -228,6 +234,7 @@ func handleTemperatureLogData(w http.ResponseWriter, r *http.Request) {
 				"recorded":       count,
 				"bucket":         int(bucket / time.Second),
 				"data":           buckets,
+				"rodStages":      rodStages,
 			})
 			return
 		}
@@ -251,6 +258,7 @@ func handleTemperatureLogData(w http.ResponseWriter, r *http.Request) {
 		"limit":          limit,
 		"bucket":         0,
 		"data":           snapshots,
+		"rodStages":      rodStages,
 	}
 	json.NewEncoder(w).Encode(response)
 }

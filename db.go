@@ -101,6 +101,7 @@ func InitEventDatabase(dbPath string) error {
 	CREATE INDEX IF NOT EXISTS idx_device_id ON events(device_id);
 	CREATE INDEX IF NOT EXISTS idx_hash ON events(hash);
 	CREATE INDEX IF NOT EXISTS idx_indexed_at ON events(indexed_at);
+	CREATE INDEX IF NOT EXISTS idx_error_code ON events(error_code, event_timestamp);
 	`
 
 	_, err = eventDB.Exec(createTableSQL)
@@ -992,6 +993,73 @@ func SaveEventsToDB(events []Event) error {
 	}
 
 	return nil
+}
+
+// heatingRodStageCodes: the messages of the three stages of the heating rod (instantaneous heating water heater).
+// Each stage has a message for "on" (S.131-S.133) and one for "off" (S.217-S.219); one ends as the other begins.
+var heatingRodStageCodes = map[string]struct {
+	stage string
+	on    bool
+}{
+	"S.131": {"1", true}, "S.132": {"2", true}, "S.133": {"3", true},
+	"S.217": {"1", false}, "S.218": {"2", false}, "S.219": {"3", false},
+}
+
+// GetHeatingRodStages returns when the stages of the heating rod switched, from the event archive: per stage
+// [time in ms, 1 on / 0 off], oldest first (#335). The first entry of a stage may lie before startTime, it is the
+// state the period begins with. Stages the device never reported are missing.
+func GetHeatingRodStages(installationID, gatewayID, deviceID string, startTime, endTime time.Time) (map[string][][2]int64, error) {
+	if !dbInitialized || eventDB == nil {
+		return nil, fmt.Errorf("database not initialized")
+	}
+
+	dbMutex.RLock()
+	defer dbMutex.RUnlock()
+
+	rows, err := eventDB.Query(`
+		SELECT event_timestamp, error_code, active
+		FROM events
+		WHERE error_code IN ('S.131', 'S.132', 'S.133', 'S.217', 'S.218', 'S.219')
+			AND event_timestamp <= ? AND active IS NOT NULL
+			AND installation_id = ? AND gateway_serial = ? AND device_id = ?
+		ORDER BY event_timestamp ASC, id ASC
+	`, endTime.UTC().Format(time.RFC3339), installationID, gatewayID, deviceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query heating rod stages: %v", err)
+	}
+	defer rows.Close()
+
+	start := startTime.UnixMilli()
+	stages := map[string][][2]int64{}
+	for rows.Next() {
+		var timestamp, code string
+		var active int
+		if err := rows.Scan(&timestamp, &code, &active); err != nil {
+			return nil, fmt.Errorf("failed to scan heating rod stage: %v", err)
+		}
+		ts, err := time.Parse(time.RFC3339, timestamp)
+		if err != nil {
+			continue
+		}
+		message := heatingRodStageCodes[code]
+		change := [2]int64{ts.UnixMilli(), 0}
+		if (active == 1) == message.on {
+			change[1] = 1
+		}
+
+		changes := stages[message.stage]
+		if last := len(changes) - 1; last >= 0 {
+			if changes[last][1] == change[1] {
+				continue
+			}
+			// Before the period only the latest state counts
+			if change[0] <= start {
+				changes = changes[:0]
+			}
+		}
+		stages[message.stage] = append(changes, change)
+	}
+	return stages, rows.Err()
 }
 
 // GetEventsFromDB retrieves events from the database with optional filters

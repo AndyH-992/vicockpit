@@ -11,6 +11,7 @@ let availableDataFields = new Set();
 let selectedFields = new Set();
 let cachedTemperatureData = null;  // Store current data for re-rendering
 let externalSeries = [];           // Values scripts recorded with record() for this house (category "Extern")
+let rodStages = {};                // Heating rod: per stage the times it switched, [ms, 1 on / 0 off], from the event archive
 
 // Long periods come as means per time bucket (points=…, "bucket" in the answer): about two points per pixel
 // of the visible half. Zoomed in so far that a mean is wider than two pixels, the chart loads the visible
@@ -203,6 +204,10 @@ const CHART_FIELDS = {
     'burner_hours': { label: 'Brenner Betriebsstunden', name: 'Brenner Std.', axis: 2, color: 8, dash: 'longdash', step: true },
     // Heating rod: running only where the device reports it, cumulative counters
     'heating_rod_active': { label: 'Heizstab läuft', name: 'Heizstab', axis: 1, color: 7, step: true },
+    // The stages are relays of their own and may run at the same time; from the messages S.131-S.133 (#335)
+    'heating_rod_stage_1': { label: 'Heizstab Stufe 1', name: 'Heizstab St. 1', axis: 1, color: 7, step: true, rodStage: '1' },
+    'heating_rod_stage_2': { label: 'Heizstab Stufe 2', name: 'Heizstab St. 2', axis: 1, color: 8, dash: 'dashed', step: true, rodStage: '2' },
+    'heating_rod_stage_3': { label: 'Heizstab Stufe 3', name: 'Heizstab St. 3', axis: 1, color: 3, dash: 'dotted', step: true, rodStage: '3' },
     'heating_rod_starts': { label: 'Heizstab Starts', name: 'Heizstab Starts', axis: 2, color: 7, dash: 'dashdotdot', step: true },
     'heating_rod_hours': { label: 'Heizstab Betriebsstunden', name: 'Heizstab Std.', axis: 2, color: 7, dash: 'longdash', step: true },
     // Gas boiler diagnosis counters: a step up is a new event
@@ -240,7 +245,8 @@ const CHART_CATEGORIES = {
              'four_way_valve_target', 'four_way_valve_current'],
     'Energie': ['volumetric_flow', 'pressure_supply', 'thermal_power', 'cop'],
     'Betrieb': ['burner_modulation', 'burner_starts', 'burner_hours', 'secondary_heat_generator_status', 'secondary_heat_generator_mixer',
-                'heating_rod_active', 'heating_rod_starts', 'heating_rod_hours', 'burner_fault_stops', 'pressure_peaks'],
+                'heating_rod_active', 'heating_rod_stage_1', 'heating_rod_stage_2', 'heating_rod_stage_3',
+                'heating_rod_starts', 'heating_rod_hours', 'burner_fault_stops', 'pressure_peaks'],
     'Netz & Sperren': ['grid_limited', 'grid_power_limit', 'external_lock', 'malfunction_lock']
 };
 
@@ -704,6 +710,7 @@ async function loadTemperatureData(silent = false) {
         // Fetch data from API with gateway and device filter; the history page of a house has no device
         let rows = [];
         let rowsBucket = 0;
+        let stages = {};
         if (!historyExternalOnly) {
             const response = await fetch(apiUrl);
             if (run !== temperatureLoadRun) return;
@@ -714,9 +721,11 @@ async function loadTemperatureData(silent = false) {
             if (run !== temperatureLoadRun) return;
             rows = result.data || [];
             rowsBucket = (result.bucket || 0) * 1000;
+            stages = result.rodStages || {};
         }
         const external = await externalRequest;
         if (run !== temperatureLoadRun) return;
+        rodStages = stages;
         const recorded = external && external.success ? external.series : [];
         const externalBucket = external && external.success ? (external.bucket || 0) * 1000 : 0;
 
@@ -845,6 +854,9 @@ function updateAvailableFields(data) {
         });
     });
 
+    Object.keys(rodStages).forEach(stage => {
+        if (data.length && CHART_FIELDS['heating_rod_stage_' + stage]) availableDataFields.add('heating_rod_stage_' + stage);
+    });
     externalSeries.forEach(s => { if (s.points.length) availableDataFields.add(externalField(s.name)); });
 
     // Auto-select important fields if nothing selected yet, or if another device offers none of the selected ones
@@ -1051,6 +1063,28 @@ function recordingGaps(timestamps, resolutions) {
     return gaps;
 }
 
+// Points of a heating rod stage: its state at every recorded time (so the tooltip has it) and, in between,
+// at the second it switched. A stage often runs for a minute only, less than the recording interval.
+// Before the first message the state is unknown.
+function rodStagePoints(changes, timestamps) {
+    if (!timestamps.length) return [];
+    const points = [];
+    let next = 0;
+    let state = null;
+    timestamps.forEach((time, index) => {
+        while (next < changes.length && changes[next][0] <= time) {
+            // The state the period begins with was reported before it
+            if (index > 0 && changes[next][0] > timestamps[index - 1]) points.push([changes[next][0], changes[next][1]]);
+            state = changes[next][1];
+            next++;
+        }
+        points.push([time, state]);
+    });
+    // Switched after the last recorded value
+    changes.slice(next).forEach(change => points.push([change[0], change[1]]));
+    return points;
+}
+
 // On/off in the tooltip; means of long periods are the share of the time it was on
 function onOffText(value) {
     if (value >= 1) return 'An';
@@ -1119,7 +1153,11 @@ function renderTemperatureChart(data) {
             });
             numericSeries.add(name);
         }
-        if (!def.external) data.forEach((d, index) => {
+        if (def.rodStage) {
+            seriesData.push(...rodStagePoints(rodStages[def.rodStage] || [], timestamps));
+            booleanSeries.add(name);
+        }
+        if (!def.external && !def.rodStage) data.forEach((d, index) => {
             const value = d[field];
             // Convert boolean to number for chart
             let numValue;

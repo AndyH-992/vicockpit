@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -324,5 +325,62 @@ func TestSpreadSupply(t *testing.T) {
 		if (got == nil) != (c.want == nil) || (got != nil && *got != *c.want) {
 			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+// TestHeatingRodStages: the stages of the heating rod from the messages S.131-S.133 and S.217-S.219 (#335)
+func TestHeatingRodStages(t *testing.T) {
+	dbMutex.Lock()
+	oldDB, oldInit := eventDB, dbInitialized
+	eventDB, dbInitialized = nil, false
+	dbMutex.Unlock()
+	t.Cleanup(func() {
+		dbMutex.Lock()
+		if eventDB != nil {
+			eventDB.Close()
+		}
+		eventDB, dbInitialized = oldDB, oldInit
+		dbMutex.Unlock()
+	})
+	if err := InitEventDatabase(filepath.Join(t.TempDir(), "test.db")); err != nil {
+		t.Fatal(err)
+	}
+
+	event := func(device, clock, code string, active bool) Event {
+		return Event{EventTimestamp: "2026-02-15T" + clock + ".000Z", EventType: "device-status", ErrorCode: code, Active: &active,
+			InstallationID: "inst", GatewaySerial: "gw", DeviceID: device}
+	}
+	if err := SaveEventsToDB([]Event{
+		// Newest first, as the API sends them
+		event("0", "13:00:00", "S.133", true), // after the period
+		event("0", "11:01:55", "S.217", true),
+		event("0", "11:01:55", "S.131", false),
+		event("0", "10:46:12", "S.218", false),
+		event("0", "10:46:12", "S.132", true),
+		event("1", "10:30:00", "S.133", true), // another device
+		event("0", "09:30:00", "S.131", true), // the state the period begins with
+		event("0", "08:10:00", "S.131", false),
+		event("0", "08:00:00", "S.131", true),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	at := func(clock string) time.Time {
+		ts, err := time.Parse(time.RFC3339, "2026-02-15T"+clock+"Z")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ts
+	}
+	got, err := GetHeatingRodStages("inst", "gw", "0", at("10:00:00"), at("12:00:00"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][][2]int64{
+		"1": {{at("09:30:00").UnixMilli(), 1}, {at("11:01:55").UnixMilli(), 0}},
+		"2": {{at("10:46:12").UnixMilli(), 1}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("stages = %v, want %v", got, want)
 	}
 }
