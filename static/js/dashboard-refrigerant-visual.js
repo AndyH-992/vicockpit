@@ -657,7 +657,7 @@ function renderRefrigerantCircuitVisual(kf, schema) {
             : tank(bufferX, 'Heizkreis', v.circuitSupply, 'heating_circuit_0_supply_temp', toBuffer ? 'on' : '', '')}
         ${dhwExists ? tank(dhwX, 'Warmwasser', v.dhw, 'dhw_temp', dhwCharging ? 'on' : '', dhwNote) : ''}
         ${spot(790, 66, 'Vorlauf', amount(v.secondarySupply, '°C'), { series: 'hp_secondary_circuit_supply_temp', title: 'Vorlauftemperatur Sekundärkreis' })}
-        ${hasBuffer ? spot(bufferX + 44, 66, 'Heizkreis', amount(v.circuitSupply, '°C'), { align: 'middle', series: 'heating_circuit_0_supply_temp', title: 'Vorlauftemperatur Heizkreis 1' }) : ''}
+        ${hasBuffer ? spot(bufferX, 66, 'Heizkreis', amount(v.circuitSupply, '°C'), { align: 'middle', series: 'heating_circuit_0_supply_temp', title: 'Vorlauftemperatur Heizkreis 1' }) : ''}
         ${!hasBuffer && v.commonSupply !== null ? spot(bufferX + 44, 66, 'Gemeinsam', amount(v.commonSupply, '°C'), { align: 'middle', series: 'boiler_temp', title: 'Gemeinsame Vorlauftemperatur hinter ' + (hybrid ? 'dem Mischventil' : 'dem Heizstab') }) : ''}
         ${spot(800, 296, 'Rücklauf', amount(v.returnTemp, '°C'), { series: 'return_temp', title: 'Rücklauftemperatur' })}
         ${spot(850, 372, 'Pumpe', amount(v.pump, '%', 0), { align: 'middle', series: 'internal_pump_current', title: 'Drehzahl interne Pumpe' })}
